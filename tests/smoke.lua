@@ -53,7 +53,14 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[18265] = "Siphon Life", [1316697] = "Wrack", [1293817] = "Conflagrate", [412758] = "Incinerate",
 	[7384] = "Overpower", [5308] = "Execute", [7386] = "Sunder Armor", [6572] = "Revenge", [2565] = "Shield Block",
 	[12809] = "Concussion Blow", [23922] = "Shield Slam",
-	[1978] = "Serpent Sting", [13165] = "Aspect of the Hawk" } -- looked up early by the tracker's DoT/buff lists
+	[1978] = "Serpent Sting", [13165] = "Aspect of the Hawk", -- looked up early by the tracker's DoT/buff lists
+	-- top-rank IDs used by Priorities.lua (the engine looks them up at load)
+	[25289] = "Battle Shout", [23925] = "Shield Slam", [25288] = "Revenge", [11581] = "Thunder Clap",
+	[11574] = "Rend", [11556] = "Demoralizing Shout", [11597] = "Sunder Armor", [25286] = "Heroic Strike",
+	[20572] = "Blood Fury", [11585] = "Overpower", [20662] = "Execute", [21553] = "Mortal Strike",
+	[11605] = "Slam", [7373] = "Hamstring",
+	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance",
+	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -575,6 +582,156 @@ ns.knownByName = nil
 mockSpec = "Arms"
 function UnitClass() return "Warrior", "WARRIOR" end
 print("  hunter ok")
+
+------------------------------------------------------------------ dynamic priority
+print("== dynamic priority")
+do
+	local E = ns.Engine
+	local inCombat = false
+	UnitAffectingCombat = function() return inCombat end
+	local learned = {}
+	IsPlayerSpell = function(id) return learned[id] or false end
+	known = {}
+	ns.knownByName, ns.knownIdByName = nil, nil
+	-- a level 17 Protection warrior: no Shield Slam / Concussion Blow yet
+	for _, id in ipairs({ 100, 2687, 25289, 2565, 25288, 11581, 11574, 11556, 11597, 25286, 20572 }) do learned[id] = true end
+	C_SpecializationInfo.GetSpecializationInfo = function() return 73, "Protection" end
+	local usable, cds = {}, {}
+	C_Spell.IsSpellUsable = function(name)
+		local u = usable[name]
+		if u == nil then return true, false end
+		if u == "power" then return false, true end
+		return u, false
+	end
+	C_Spell.GetSpellCooldown = function(name)
+		local c = cds[name]
+		return c and { startTime = c[1], duration = c[2] } or { startTime = 0, duration = 0 }
+	end
+	local targetAuras = {} -- name -> expiry (nil = no timer)
+	UnitAura = function(u, i, f)
+		if u ~= "target" then return nil end
+		local n = 0
+		for name, exp in pairs(targetAuras) do
+			n = n + 1
+			if n == i then return name, nil, nil, nil, exp and 30 or 0, exp or 0 end
+		end
+	end
+	local function listNames(list)
+		local t = {}
+		for _, st in ipairs(list) do t[#t + 1] = st.name end
+		return table.concat(t, ", ")
+	end
+	local function upd() E.Update(); return E.now and E.now.name end
+
+	assert(E.Rebuild() > 0, "warrior prot list built")
+	assert(E.SpecLabel():find("Protection"), "spec label: " .. E.SpecLabel())
+	for _, st in ipairs(E.queue) do assert(st.name ~= "Shield Slam", "unlearned talent left out") end
+
+	-- before the pull, enemy targeted: Charge (opener)
+	mockTarget, inCombat = true, false
+	assert(upd() == "Charge", "opener: Charge, got " .. tostring(E.now and E.now.name))
+	-- Defensive Stance: Charge not allowed, Battle Shout instead (a pre-buff)
+	usable.Charge = false
+	assert(upd() == "Battle Shout", "no Charge in Defensive: Battle Shout, got " .. tostring(E.now and E.now.name))
+	usable.Charge = nil
+
+	-- in combat: short combat cooldowns first (Blood Fury / Bloodrage at 99)
+	inCombat = true
+	local now1 = upd()
+	assert(now1 == "Blood Fury" or now1 == "Bloodrage", "combat cooldown first, got " .. tostring(now1))
+	cds["Blood Fury"], cds["Bloodrage"] = { now - 10, 120 }, { now - 10, 60 }
+	cds["Battle Shout"] = nil
+	usable["Battle Shout"] = false -- (as if the buff were up)
+	-- Revenge without its proc is left out; Shield Block is next
+	usable.Revenge = false
+	assert(upd() == "Shield Block", "Shield Block, got " .. tostring(E.now and E.now.name) .. " | queue " .. listNames(E.queue))
+	cds["Shield Block"] = { now - 1, 5 }
+	assert(upd() == "Thunder Clap", "Shield Block on cooldown: Thunder Clap, got " .. tostring(E.now and E.now.name))
+	-- ...and it waits in the queue with its countdown, not "hit it" (the queue
+	-- lists ready spells first, so show 5 to see past Rend/Demo/Sunder/HS)
+	ns.db.hud.queue = 5; upd()
+	local sbWait
+	for _, st in ipairs(E.queue) do if st.name == "Shield Block" then sbWait = st.wait; assert(not st.ready) end end
+	assert(sbWait and sbWait > 3.5 and sbWait <= 4, "Shield Block queued with ~4 s left, got " .. tostring(sbWait))
+	ns.db.hud.queue = 3
+	-- the proc lights up: Revenge snaps to the top
+	usable.Revenge = nil
+	assert(upd() == "Revenge", "Revenge proc jumps ahead, got " .. tostring(E.now and E.now.name))
+	usable.Revenge = false
+
+	-- DoT/debuff awareness: Thunder Clap's debuff up with 10 s left -> skipped
+	targetAuras["Thunder Clap"] = now + 10
+	targetAuras["Rend"] = now + 10
+	assert(upd() == "Demoralizing Shout", "debuffs up: Demo Shout, got " .. tostring(E.now and E.now.name))
+	-- Rend with 1.5 s left is due again (refresh window), outranking Demo Shout
+	targetAuras["Rend"] = now + 1.5
+	assert(upd() == "Rend", "Rend under 2 s: refresh, got " .. tostring(E.now and E.now.name))
+	targetAuras["Rend"] = now + 10
+
+	-- out of Rage for everything: auto attack is the last resort
+	for _, n in ipairs({ "Demoralizing Shout", "Sunder Armor", "Heroic Strike", "Thunder Clap", "Rend" }) do usable[n] = "power" end
+	targetAuras = {}
+	assert(upd() == "Melee", "nothing ready: auto attack, got " .. tostring(E.now and E.now.name))
+	assert(not E.now.entry.kind and E.now.fallback, "fallback entry")
+	-- Rage-starved spells are queued (shown dimmed), not dropped
+	assert(#E.queue > 0, "queue keeps upcoming spells")
+	usable = {}
+
+	-- potions: warriors get the health reminder only
+	local POT = 929 -- Healing Potion
+	C_Item = { GetItemNameByID = function(i) if i == POT then return "Healing Potion" end end,
+		GetItemCount = function(i) return i == POT and 3 or 0 end }
+	GetItemSpell = function(i) if i == POT then return "Healing Potion", 441 end end
+	GetItemInfo = function(i) if i == POT then return "Healing Potion", nil, nil, 15, 12 end end
+	C_Container = { GetContainerNumSlots = function(b) return b == 0 and 1 or 0 end,
+		GetContainerItemID = function(b, s) return (b == 0 and s == 1) and POT or nil end,
+		GetItemCooldown = function() return 0, 0, 1 end }
+	E.ScanPotions()
+	assert(E.potion.health == POT and E.potion.mana == nil, "warrior: health potion, no mana reminder")
+	mockHealth = 500; E.UpdatePotions()
+	assert(E.potionState.health == "hide", "50% health: no potion")
+	mockHealth = 150; E.UpdatePotions()
+	assert(E.potionState.health == "show", "15% health: drink, got " .. tostring(E.potionState.health))
+	inCombat = false; E.UpdatePotions()
+	assert(E.potionState.health == "hide", "out of combat: no potion prompt")
+	mockHealth = 1000
+	C_Item, GetItemSpell, GetItemInfo, C_Container = nil, nil, nil, nil
+
+	-- procs from the game's spell highlight: Nightfall Shadow Bolt (warlock)
+	function UnitClass() return "Warlock", "WARLOCK" end
+	C_SpecializationInfo.GetSpecializationInfo = function() return 1, "Affliction" end
+	for _, id in ipairs({ 25307, 25311, 11713, 18881, 5019, 11735 }) do learned[id] = true end
+	usable["Demon Armor"] = false
+	inCombat = true
+	E.Rebuild()
+	targetAuras = { Corruption = now + 12, ["Bane of Agony"] = now + 20, ["Siphon Life"] = now + 25 }
+	local n0 = upd()
+	assert(n0 == "Shoot", "DoTs up, no proc: wand, got " .. tostring(n0))
+	fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 25307)
+	assert(upd() == "Shadow Bolt", "Nightfall glow: Shadow Bolt jumps to the top, got " .. tostring(E.now and E.now.name))
+	fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 25307)
+	assert(upd() == "Shoot", "proc used: back to the wand")
+
+	-- tracker draws now + queue with no step numbers, title or counter
+	ns.db.hud.mode = "priority"
+	ns.db.hud.shown = false
+	ns.Tracker.Toggle()
+	ns.Tracker.RenderPriority()
+	assert(ns.Tracker.Priority(), "priority mode on")
+
+	-- reset mocks
+	ns.Tracker.Toggle()
+	ns.db.hud.mode = "sequence"
+	targetAuras = {}
+	UnitAura, IsPlayerSpell, C_Spell.IsSpellUsable, C_Spell.GetSpellCooldown = nil, nil, nil, nil
+	UnitAffectingCombat = function() return false end
+	C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms" end
+	function UnitClass() return "Warrior", "WARRIOR" end
+	mockTarget = false
+	ns.knownByName, ns.knownIdByName = nil, nil
+	E.Rebuild()
+end
+print("  dynamic priority ok")
 
 -- hovering a tracker icon shows the spell tooltip, at the rank you know,
 -- and still works with the tracker locked
