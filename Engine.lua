@@ -83,17 +83,34 @@ local function CreatureType()
 	if ok and R(t) then return t end
 end
 
-local function InMelee(name)
+-- Is the target in range for this spell? true / false, or nil when the game
+-- can't say (no range limit, unknown, or hidden). Ranged shots also report
+-- "out of range" when the target is inside their minimum range.
+local function SpellInRange(name)
 	local fn = (C_Spell and C_Spell.IsSpellInRange) or IsSpellInRange
-	if fn then
-		local ok, r = pcall(fn, name, "target")
-		if ok and R(r) and r ~= nil then return r == true or r == 1 end
+	if not fn or not name then return nil end
+	local ok, r = pcall(fn, name, "target")
+	if ok and R(r) and r ~= nil then return r == true or r == 1 end
+	return nil
+end
+E.SpellInRange = SpellInRange
+
+-- Are you in melee range of the target? Asks the game about a melee spell
+-- you know (any entry marked `melee`), then the ~10 yd interact distance.
+-- nil when it can't tell.
+local function PlayerInMelee(states)
+	if not UnitExists("target") then return nil end
+	for _, st in ipairs(states) do
+		if st.entry.melee and st.id > 0 then
+			local r = SpellInRange(st.name)
+			if r ~= nil then return r end
+		end
 	end
 	if CheckInteractDistance then
 		local ok, r = pcall(CheckInteractDistance, "target", 3)
 		if ok and R(r) then return r and true or false end
 	end
-	return true -- unknown: don't hide it
+	return nil
 end
 
 ---------------------------------------------------------------------------
@@ -427,7 +444,21 @@ local function Evaluate(st, ctx)
 		for _, c in ipairs(e.creature) do if c == ct then match = true end end
 		if ct and not match then return no("only vs " .. table.concat(e.creature, "/")) end
 	end
-	if e.melee and not InMelee(st.name) then return no("out of melee range") end
+	-- Range. Melee abilities drop out entirely while you're at range; a shot
+	-- or spell that's out of range either drops out (you're too close to
+	-- shoot, e.g. the hunter dead zone) or waits dimmed in the queue (you're
+	-- just too far: walk in). Unknown range never hides anything.
+	if not selfOnly and st.id > 0 and ctx.target then
+		local inRange = SpellInRange(st.name)
+		if e.melee then
+			-- Traps etc. have no target range: use "are you in melee range".
+			if inRange == nil then inRange = ctx.melee end
+			if inRange == false then return no("out of melee range") end
+		elseif inRange == false then
+			if ctx.melee then return no("too close") end
+			return no("out of range", 1)
+		end
+	end
 
 	-- Effect already up?
 	if st.kind == "dot" or st.kind == "debuff" or st.kind == "buff" then
@@ -512,6 +543,7 @@ end
 function E.Update()
 	if #list == 0 and #fallback == 0 then E.Rebuild() end
 	local ctx = Context()
+	if ctx.target then ctx.melee = PlayerInMelee(list) end -- (not `and/or`: false must stay false)
 	E.ctx = ctx
 	local ready, waiting = {}, {}
 	for _, st in ipairs(list) do
@@ -528,7 +560,12 @@ function E.Update()
 			-- Auto Attack is always there; Shoot / Auto Shot need the spell (and a wand).
 			-- (ns.SpellName calls 6603 "Melee", which isn't a castable name, so
 			-- don't ask the game whether it's usable.)
-			if f.id == 6603 or (Known(f.id) and Usable(f.id, f.name) == "yes") then
+			-- Auto Shot / wand only when the target is in range for it (a hunter
+			-- in melee falls back to Auto Attack).
+			-- Auto Attack only when you're not known to be out of melee range.
+			if (f.id == 6603 and not (ctx.target and ctx.melee == false))
+				or (f.id ~= 6603 and Known(f.id) and Usable(f.id, f.name) == "yes"
+				and not (ctx.target and SpellInRange(f.name) == false)) then
 				f.ready, f.wait, f.score, f.why = true, 0, 0, "nothing else is ready"
 				now = f
 				break

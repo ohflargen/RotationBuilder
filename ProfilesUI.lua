@@ -25,7 +25,7 @@ local listOffset = 0
 local bestBtn, statBtn, recBtn, clearBtn
 local DEFAULT_WHY2 = "The order you press your spells. Fastest: copy from your test fights in tab 1."
 local levelBox, autoCB, useBtn, useNote
-local hudBtn, restartBtn, loopCB, resetCB, lockCB, combatCB, glowCB
+local hudBtn, restartBtn, loopCB, resetCB, lockCB, combatCB, glowCB, styleBtn
 
 local function Current() return ns.Profiles.Get(selected) end
 
@@ -481,15 +481,29 @@ function PUI.Create(parent)
 	sec[4] = Section(g4, 4, "Play",
 		"Shows the sequence on screen. The next spell glows; cast it to move on.", 0, 0, RW)
 
-	hudBtn = MakeButton(g4, "Show tracker", 120, function() ns.Tracker.Toggle() end)
+	hudBtn = MakeButton(g4, "Show tracker", 108, function() ns.Tracker.Toggle() end)
 	hudBtn:SetPoint("TOPLEFT", 0, -40)
-	restartBtn = MakeButton(g4, "Restart at step 1", 120, function() ns.Tracker.Reset() end)
+	restartBtn = MakeButton(g4, "Restart at step 1", 114, function() ns.Tracker.Reset() end)
 	restartBtn:SetPoint("LEFT", hudBtn, "RIGHT", 6, 0)
 	glowCB = MakeCheck(g4, "Glow on action bar", "In combat, outline the next spell's button on your action bars. Keeps working with the tracker hidden, if you only want the glow.", function(v)
 		ns.db.hud.glowBars = v
 		ns.Tracker.UpdateGlow()
 	end)
 	glowCB:SetPoint("LEFT", restartBtn, "RIGHT", 10, 0)
+	styleBtn = MakeButton(g4, "Look: Classic", 96, function()
+		ns.Tracker.SetStyle()
+		PUI.Refresh()
+	end)
+	styleBtn:SetPoint("TOPRIGHT", g4, "TOPRIGHT", 0, -40)
+	styleBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Tracker look")
+		GameTooltip:AddLine("Classic: dark backdrop, rotation name, step counter, step numbers and the \"repeats\" line.", 1, 1, 1, true)
+		GameTooltip:AddLine("Minimal: fully transparent, your keybinds under the icons, nothing else.", 1, 1, 1, true)
+		GameTooltip:AddLine("Click to switch. Also /rb style.", 0.6, 0.8, 1, true)
+		GameTooltip:Show()
+	end)
+	styleBtn:SetScript("OnLeave", GameTooltip_Hide)
 
 	local opt = Text(g4, "GameFontNormalSmall", "Options:", 0, -74)
 	loopCB = MakeCheck(g4, "Loop", "Start over at step 1 after the last spell.", function(v)
@@ -731,6 +745,7 @@ function PUI.Refresh()
 	lockCB:SetChecked(ns.db.hud.locked)
 	combatCB:SetChecked(ns.db.hud.combatOnly)
 	glowCB:SetChecked(ns.db.hud.glowBars ~= false)
+	styleBtn:SetText(ns.db.hud.style == "minimal" and "Look: Minimal" or "Look: Classic")
 
 	GuideNextStep(prof, active)
 end

@@ -257,6 +257,8 @@ P.HUNTER = {
 		{ id = 20904, w = 78, note = "Aimed Shot on cooldown." },
 		H_STING,
 		{ id = 14287, w = 60, note = "Arcane Shot." },
+		{ id = 25294, w = 55, note = "Multi-Shot: strong single-target damage while levelling." },
+		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 		{ id = 14266, w = 50, melee = true, note = "Raptor Strike in melee." },
 		{ id = 14305, w = 40, melee = true, note = "Immolation Trap in melee range." },
 	},
@@ -266,6 +268,8 @@ P.HUNTER = {
 		{ id = 20904, w = 80, note = "Aimed Shot on cooldown." },
 		H_STING,
 		{ id = 14287, w = 60, note = "Arcane Shot on cooldown." },
+		{ id = 25294, w = 55, note = "Multi-Shot: strong single-target damage while levelling." },
+		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 		{ id = 14266, w = 50, melee = true, note = "Raptor Strike in melee." },
 		{ id = 14305, w = 40, melee = true, note = "Immolation Trap in melee range." },
 	},
@@ -279,6 +283,8 @@ P.HUNTER = {
 		{ id = 20904, w = 70, note = "Aimed Shot on cooldown." },
 		H_STING,
 		{ id = 14287, w = 60, note = "Arcane Shot on cooldown." },
+		{ id = 25294, w = 55, note = "Multi-Shot: strong single-target damage while levelling." },
+		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 	},
 }
 

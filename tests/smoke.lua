@@ -60,7 +60,10 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[20572] = "Blood Fury", [11585] = "Overpower", [20662] = "Execute", [21553] = "Mortal Strike",
 	[11605] = "Slam", [7373] = "Hamstring",
 	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance",
-	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life" }
+	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life",
+	[25296] = "Aspect of the Hawk", [14325] = "Hunter's Mark", [25295] = "Serpent Sting", [14287] = "Arcane Shot",
+	[25294] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap",
+	[75] = "Auto Shot" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -104,6 +107,7 @@ function Widget:SetShown(v) if v then self:Show() else self:Hide() end end
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown end
 function Widget:SetText(t) self._text = t end
+function Widget:SetColorTexture(r, g, b, a) self._alpha = a end
 function Widget:GetText() return self._text end
 function Widget:SetChecked(v) self.checked = v end
 function Widget:GetChecked() return self.checked end
@@ -712,6 +716,57 @@ do
 	fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 25307)
 	assert(upd() == "Shoot", "proc used: back to the wand")
 
+	-- range: a Beast Mastery hunter
+	function UnitClass() return "Hunter", "HUNTER" end
+	C_SpecializationInfo.GetSpecializationInfo = function() return 1, "Beast Mastery" end
+	for _, id in ipairs({ 25296, 14325, 25295, 14287, 25294, 14271, 14266, 14305, 75 }) do learned[id] = true end
+	usable = { ["Aspect of the Hawk"] = false, ["Mongoose Bite"] = false } -- buff up; no dodge yet
+	local range = {}
+	C_Spell.IsSpellInRange = function(name) return range[name] end
+	local SHOTS = { "Hunter's Mark", "Serpent Sting", "Arcane Shot", "Multi-Shot", "Auto Shot" }
+	local function at(shots, melee)
+		for _, n in ipairs(SHOTS) do range[n] = shots end
+		range["Raptor Strike"], range["Mongoose Bite"] = melee, melee
+		-- (Immolation Trap has no target range: the game answers nil)
+	end
+	local function inQueue(name)
+		for _, st in ipairs(E.queue) do if st.name == name then return st end end
+	end
+	inCombat = true
+	E.Rebuild()
+	targetAuras = { ["Hunter's Mark"] = now + 100, ["Serpent Sting"] = now + 10 }
+	-- shooting range: shots, no melee abilities anywhere
+	at(true, false)
+	assert(upd() == "Arcane Shot", "at range: Arcane Shot, got " .. tostring(E.now and E.now.name))
+	E.Update()
+	assert(not inQueue("Raptor Strike") and not inQueue("Immolation Trap"), "at range: no melee in the queue")
+	-- in melee (inside the shots' minimum range): melee only, no shots
+	at(false, true)
+	assert(upd() == "Raptor Strike", "in melee: Raptor Strike, got " .. tostring(E.now and E.now.name))
+	assert(not inQueue("Arcane Shot") and not inQueue("Multi-Shot"), "too close: shots dropped")
+	usable["Mongoose Bite"] = nil -- dodged: Mongoose Bite lights up
+	assert(upd() == "Mongoose Bite", "dodge in melee: Mongoose Bite, got " .. tostring(E.now and E.now.name))
+	usable["Mongoose Bite"] = false
+	-- melee with Raptor Strike on cooldown and the trap down: auto attack, not Auto Shot
+	cds["Raptor Strike"], cds["Immolation Trap"] = { now, 6 }, { now, 15 }
+	assert(upd() == "Melee", "melee fallback is Auto Attack, got " .. tostring(E.now and E.now.name))
+	-- at range with every shot on cooldown: Auto Shot is the fallback
+	at(true, false)
+	cds["Arcane Shot"], cds["Multi-Shot"] = { now, 6 }, { now, 10 }
+	assert(upd() == "Auto Shot", "ranged fallback is Auto Shot, got " .. tostring(E.now and E.now.name))
+	-- too far for anything: shots wait dimmed in the queue, no auto attack prompt
+	cds = { ["Blood Fury"] = { now, 120 } } -- (racial combat buffs are fine at any range)
+	at(false, false)
+	E.Update()
+	assert(E.now == nil, "too far: nothing to press, got " .. tostring(E.now and E.now.name))
+	local arc = inQueue("Arcane Shot")
+	assert(arc and not arc.ready and arc.why == "out of range", "too far: Arcane Shot queued as out of range")
+	-- the game can't tell the range: nothing is hidden
+	range = {}
+	assert(upd() == "Arcane Shot", "unknown range: Arcane Shot, got " .. tostring(E.now and E.now.name))
+	C_Spell.IsSpellInRange = nil
+	usable, cds, targetAuras = {}, {}, {}
+
 	-- tracker draws now + queue with no step numbers, title or counter
 	ns.db.hud.mode = "priority"
 	ns.db.hud.shown = false
@@ -732,6 +787,58 @@ do
 	E.Rebuild()
 end
 print("  dynamic priority ok")
+
+------------------------------------------------------------------ tracker look
+print("== tracker look")
+do
+	local T = ns.Tracker
+	assert(ns.db.hud.style == "classic", "classic look is the default")
+	-- step-by-step mode with a looping rotation
+	ns.db.hud.mode = "sequence"
+	ns.Profiles.SetAuto(false)
+	ns.Profiles.SetActive("Charge, Bloodrage, Rend")
+	ns.db.hud.shown = false
+	T.Toggle()
+	local hud, chain, title, status = T.Widgets()
+	assert(title:IsShown() and status:IsShown(), "classic: name and step counter shown")
+	assert(title:GetText() == "Charge, Bloodrage, Rend", "classic: rotation name, got " .. tostring(title:GetText()))
+	assert(status:GetText():find("/"), "classic: step counter, got " .. tostring(status:GetText()))
+	assert(chain.nodes[1].num:GetText() == 1 and chain.nodes[2].num:GetText() == 2, "classic: step numbers")
+	assert(chain.loopLine:IsShown(), "classic: repeats bracket")
+	assert(hud.bg._alpha and hud.bg._alpha > 0, "classic: backdrop")
+
+	-- switch to minimal
+	assert(T.SetStyle() == "minimal")
+	assert(not title:IsShown() and not status:IsShown(), "minimal: no name / counter")
+	assert(chain.nodes[1].num:GetText() ~= 1, "minimal: no step numbers")
+	assert(not chain.loopLine:IsShown(), "minimal: no repeats bracket")
+	assert(hud.bg._alpha == 0, "minimal: transparent")
+	hud.scripts.OnEnter(hud)
+	assert(hud.bg._alpha > 0, "minimal, unlocked: faint backdrop on mouseover")
+	hud.scripts.OnLeave(hud)
+	assert(hud.bg._alpha == 0)
+
+	-- and back; the place in the rotation is kept
+	T.Reset()
+	cast(100)
+	local step = T.step
+	assert(T.SetStyle("classic") == "classic")
+	assert(T.step == step, "switching looks keeps your place")
+	assert(title:IsShown() and chain.nodes[1].num:GetText() == 1, "classic again")
+
+	-- priority mode, classic: title shows the spec list
+	ns.db.hud.mode = "priority"
+	T.Refresh()
+	assert(title:IsShown() and title:GetText():find("^Priority: "), "classic priority title, got " .. tostring(title:GetText()))
+	-- /rb style
+	SlashCmdList.ROTATIONBUILDER("style minimal")
+	assert(ns.db.hud.style == "minimal" and not title:IsShown(), "/rb style minimal")
+	SlashCmdList.ROTATIONBUILDER("style")
+	assert(ns.db.hud.style == "classic", "/rb style toggles")
+	T.Toggle()
+	ns.db.hud.mode = "sequence"
+end
+print("  tracker look ok")
 
 -- hovering a tracker icon shows the spell tooltip, at the rank you know,
 -- and still works with the tracker locked

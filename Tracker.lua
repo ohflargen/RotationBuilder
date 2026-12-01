@@ -215,7 +215,42 @@ ns.Tracker = Tracker
 
 local hud, chain, title, status
 local ICON, GAP, PAD, POTION = 36, 14, 10, 30
-local TOP = -6 -- icons start this far below the top edge (no title row any more)
+
+-- Two looks (/rb style):
+--   classic  the original: dark backdrop, rotation name and step counter on
+--            top, step numbers under the icons, "repeats" bracket
+--   minimal  fully transparent, keybinds under the icons, nothing else
+local function Classic() return ns.db.hud.style ~= "minimal" end
+Tracker.Classic = Classic
+
+-- Icons start this far below the top edge (classic leaves a title row).
+local function Top() return Classic() and -26 or -6 end
+local function Height() return Classic() and (26 + ICON * 1.25 + 34) or (6 + ICON * 1.25 + 20) end
+
+local function ApplyBackground(hover)
+	if not hud then return end
+	local a
+	if Classic() then
+		a = ns.db.hud.locked and 0.2 or 0.45
+	else
+		-- Transparent; a faint backdrop on mouseover while unlocked, so you
+		-- can find and drag it.
+		a = (hover and not ns.db.hud.locked) and 0.3 or 0
+	end
+	hud.bg:SetColorTexture(0, 0, 0, a)
+end
+
+-- Labels under the icons: step numbers (classic) or keybinds (minimal).
+local function ApplyLabels()
+	if not chain then return end
+	chain.keybinds = not Classic()
+	local font = _G[chain.keybinds and "NumberFontNormal" or "GameFontNormalSmall"]
+	for _, n in ipairs(chain.nodes) do
+		if font and n.num.SetFontObject then n.num:SetFontObject(font) end
+	end
+	title:SetShown(Classic())
+	status:SetShown(Classic())
+end
 
 local function SavePosition()
 	local point, _, relPoint, x, y = hud:GetPoint(1)
@@ -231,24 +266,21 @@ local function CreateHUD()
 	hud:SetScript("OnDragStart", function(self) if not ns.db.hud.locked then self:StartMoving() end end)
 	hud:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); SavePosition() end)
 
-	-- Fully transparent. While unlocked, a faint backdrop shows on mouseover
-	-- so you can find and drag it.
 	local bg = hud:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
-	bg:SetColorTexture(0, 0, 0, 0)
 	hud.bg = bg
-	hud:SetScript("OnEnter", function() if not ns.db.hud.locked then bg:SetColorTexture(0, 0, 0, 0.3) end end)
-	hud:SetScript("OnLeave", function() bg:SetColorTexture(0, 0, 0, 0) end)
+	hud:SetScript("OnEnter", function() ApplyBackground(true) end)
+	hud:SetScript("OnLeave", function() ApplyBackground(false) end)
 
-	-- No title / step counter: kept as hidden placeholders so the sequence
-	-- code can still write to them.
+	-- Rotation name and step counter (classic look only)
 	title = hud:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:Hide()
+	title:SetPoint("TOPLEFT", PAD, -6)
 	status = hud:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	status:Hide()
+	status:SetPoint("TOPRIGHT", -PAD, -7)
 
 	chain = ns.NewChain(hud, ICON, GAP)
-	chain.keybinds = true
+	ApplyLabels()
+	ApplyBackground()
 
 	-- Potion reminders (dynamic mode): health and mana, left of the spells.
 	hud.potions = {}
@@ -280,7 +312,7 @@ local function ApplyLock()
 	if not hud then return end
 	local locked = ns.db.hud.locked
 	hud:EnableMouse(not locked)
-	hud.bg:SetColorTexture(0, 0, 0, 0)
+	ApplyBackground()
 	for _, n in ipairs(chain.nodes) do
 		-- Locked: clicks go through to the world, but hovering still shows
 		-- the spell tooltip (where the client can split the two).
@@ -678,10 +710,12 @@ function Tracker.Refresh(keep)
 	end
 	Settle()
 	if #Tracker.seq > 0 then
-		-- No "repeats" bracket on the HUD (the editor still shows it).
-		local w = chain:SetSpells(Tracker.seq, PAD, TOP, nil, Tracker.unknown)
+		-- "repeats" bracket only in the classic look
+		local classic = Classic()
+		local loops = classic and Tracker.loopFrom ~= nil
+		local w = chain:SetSpells(Tracker.seq, PAD, Top(), classic and Tracker.loopFrom or nil, Tracker.unknown)
 		for _, n in ipairs(chain.nodes) do n.hint = profile.notes end
-		hud:SetSize(math.max(w + PAD * 2, 60), -TOP + ICON * 1.25 + 20)
+		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), classic and 160 or 60), Height())
 		Render()
 	end
 	ApplyLock()
@@ -694,6 +728,29 @@ function Tracker.Reset()
 	Tracker.untouched = true
 	Settle()
 	Render()
+end
+
+-- (for the tests)
+function Tracker.Widgets() return hud, chain, title, status end
+
+-- Switch the tracker's look: "classic" or "minimal" (nil = the other one).
+function Tracker.SetStyle(style)
+	if style ~= "classic" and style ~= "minimal" then
+		style = Classic() and "minimal" or "classic"
+	end
+	ns.db.hud.style = style
+	if hud then
+		ApplyLabels()
+		ApplyBackground()
+		-- Only the look changes: redraw and stay on the same step.
+		local step, finished, untouched, n = Tracker.step, Tracker.finished, Tracker.untouched, #Tracker.seq
+		Tracker.Refresh(true)
+		if not Priority() and #Tracker.seq == n and n > 0 then
+			Tracker.step, Tracker.finished, Tracker.untouched = step, finished, untouched
+			Render()
+		end
+	end
+	return style
 end
 
 function Tracker.Toggle()
@@ -868,8 +925,10 @@ ns.Keybind = Keybind
 function Tracker.UpdateKeybinds()
 	wipe(keyCache)
 	if not chain then return end
-	for _, n in ipairs(chain.nodes) do
-		if n:IsShown() and n.spellID then n.num:SetText(Keybind(n.spellID)) end
+	if chain.keybinds then -- (classic look shows step numbers instead)
+		for _, n in ipairs(chain.nodes) do
+			if n:IsShown() and n.spellID then n.num:SetText(Keybind(n.spellID)) end
+		end
 	end
 	if hud and hud.potions then
 		for kind, b in pairs(hud.potions) do
@@ -901,7 +960,12 @@ function Tracker.RenderPriority()
 	for i, st in ipairs(states) do ids[i] = st.id end
 
 	local px = PotionWidth()
+	local TOP = Top()
 	local w = chain:SetSpells(ids, PAD + px, TOP)
+	if Classic() then
+		title:SetText("Priority: " .. E.SpecLabel())
+		status:SetText(E.now and "" or "|cffaaaaaawaiting|r")
+	end
 	-- Gold pulsing ring only on a spell that's actually ready to press.
 	chain:SetStates(E.now and 1 or nil)
 	for i, st in ipairs(states) do
@@ -935,7 +999,7 @@ function Tracker.RenderPriority()
 			b:Hide()
 		end
 	end
-	hud:SetSize(math.max(w + px + PAD * 2, 60), -TOP + ICON * 1.25 + 20)
+	hud:SetSize(math.max(w + px + PAD * 2, Classic() and 160 or 60), Height())
 	Tracker.RenderPotions()
 	Tracker.UpdateGlow()
 end
