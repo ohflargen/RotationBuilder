@@ -94,10 +94,13 @@ end
 P.Knows = Knows
 
 -- Spells in the profile the player hasn't learned (e.g. a talent not taken).
+-- Optional steps (prof.optional[id]) don't count: the tracker skips them
+-- until they're learned, so they never hold back auto-switch.
 function P.MissingSpells(prof)
 	local out = {}
+	local opt = prof.optional
 	for _, id in ipairs(prof.spells or {}) do
-		if not Knows(id) then out[#out + 1] = id end
+		if not (opt and opt[id]) and not Knows(id) then out[#out + 1] = id end
 	end
 	return out
 end

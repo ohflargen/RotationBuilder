@@ -153,6 +153,78 @@ P.WARLOCK = {
 	},
 }
 
+-- Hunter: built from the Icy Veins "WoW Forever" Beast Mastery priority
+-- (Hunter's Mark before the pull, pet in first, keep Serpent Sting up, Summon
+-- Hawk on cooldown keeping 2 hawks, Aimed Shot on cooldown, Arcane Shot while
+-- 2 hawks are up) and its Leveling Talent Build (Summon Hawk ~25,
+-- Intimidation ~36, Bestial Wrath at 40).
+-- Auto Shot is the filler, the way the wand is for warlocks. Cooldowns
+-- (Arcane/Multi-Shot, Rapid Fire, Bestial Wrath) are skipped while they
+-- recharge, so they can all sit in the loop.
+-- `optional`: steps whose trainer level on this client isn't known for sure.
+-- They show up once learned and never stop auto-switch from picking the
+-- rotation before that.
+local AUTO_SHOT, RAPTOR_STRIKE, SERPENT_STING, ARCANE_SHOT = 75, 2973, 1978, 3044
+local HUNTERS_MARK, ASPECT_HAWK, MULTI_SHOT, AIMED_SHOT = 1130, 13165, 2643, 19434
+local RAPID_FIRE, SUMMON_HAWK, INTIMIDATION, BESTIAL_WRATH = 3045, 1293241, 19577, 19574
+
+local PET_NOTE = " Send your pet in first and give it a couple of seconds to grab threat before you open up."
+
+P.HUNTER = {
+	{
+		name = "Auto Shot", minLevel = 1,
+		spells = { AUTO_SHOT }, loopFrom = 1,
+		notes = "Auto Shot from range. Raptor Strike if something reaches you.",
+	},
+	{
+		name = "Sting & Shoot", minLevel = 4,
+		spells = { SERPENT_STING, AUTO_SHOT }, loopFrom = 1,
+		notes = "Serpent Sting, then Auto Shot. The tracker brings the Sting back when it wears off.",
+	},
+	{
+		name = "Mark, Sting, Arcane", minLevel = 6,
+		spells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT }, loopFrom = 2,
+		notes = "Hunter's Mark before the pull, Serpent Sting, Arcane Shot when it's ready, Auto Shot between. Raptor Strike and Wing Clip if a mob gets to you.",
+	},
+	{
+		name = "Pet & Hawk", minLevel = 10,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT }, loopFrom = 3,
+		notes = "Aspect of the Hawk (skipped while it's on), Hunter's Mark, then Sting, Arcane Shot and Auto Shot." .. PET_NOTE .. " Mend Pet when it gets low.",
+	},
+	{
+		name = "Multi-Shot", minLevel = 18,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
+		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
+		notes = "Multi-Shot is strong single-target damage while levelling. Rapid Fire and Aimed Shot join in once you learn them." .. PET_NOTE,
+	},
+	{
+		name = "BM: Summon Hawk", minLevel = 25, spec = "Beast Mastery",
+		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
+		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
+		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. PET_NOTE,
+	},
+	{
+		name = "BM: Intimidation", minLevel = 36, spec = "Beast Mastery",
+		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
+		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
+		notes = "Intimidation (talent) stuns the target and gives your pet a big chunk of threat: use it right after your pet engages. Summon Hawk on cooldown, keep 2 hawks." .. PET_NOTE,
+	},
+	{
+		name = "BM: Bestial Wrath", minLevel = 40, spec = "Beast Mastery",
+		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, BESTIAL_WRATH, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
+		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
+		notes = "Bestial Wrath (talent) with Rapid Fire on tougher mobs and elites; both are skipped while recharging. Summon Hawk on cooldown, keep 2 hawks." .. PET_NOTE,
+	},
+}
+
+-- { id, ... } -> { [id] = true } for a preset's optional steps.
+local function OptionalSet(def)
+	if not def.optional then return nil end
+	local set = {}
+	for _, id in ipairs(def.optional) do set[id] = true end
+	return set
+end
+
 local function ClassKey()
 	local _, classFile = UnitClass("player")
 	return classFile
@@ -191,6 +263,7 @@ function P.Upgrade()
 						wipe(prof.spells)
 						for _, id in ipairs(expect) do prof.spells[#prof.spells + 1] = id end
 						prof.notes = def.notes
+						prof.optional = OptionalSet(def)
 						prof.loopFrom = math.min(def.loopFrom or 1, math.max(#prof.spells, 1))
 						n = n + 1
 						break
@@ -198,6 +271,7 @@ function P.Upgrade()
 				end
 			elseif prof.notes ~= def.notes or prof.loopFrom ~= def.loopFrom then
 				prof.notes = def.notes
+				prof.optional = OptionalSet(def)
 				prof.loopFrom = math.min(def.loopFrom or 1, math.max(#prof.spells, 1))
 				n = n + 1
 			end
@@ -239,6 +313,7 @@ function P.Install()
 			prof.minLevel = def.minLevel
 			prof.spec = def.spec
 			prof.notes = def.notes
+			prof.optional = OptionalSet(def)
 			prof.loopFrom = math.min(def.loopFrom or 1, math.max(#spells, 1))
 			prof.preset = true
 			added = added + 1
@@ -358,7 +433,7 @@ function P.MakeItemVersion(baseName)
 	local names = {}
 	for _, item in ipairs(items) do names[#names + 1] = ns.SpellName(-item) end
 	prof.items = true
-	prof.minLevel, prof.spec = base.minLevel, base.spec
+	prof.minLevel, prof.spec, prof.optional = base.minLevel, base.spec, base.optional
 	prof.loop, prof.resetOnCombatEnd = base.loop, base.resetOnCombatEnd
 	prof.loopFrom = math.min((base.loopFrom or 1) + #items, #prof.spells)
 	prof.notes = "Opens with " .. table.concat(names, ", ") .. " (long cooldowns, so once per fight), then "

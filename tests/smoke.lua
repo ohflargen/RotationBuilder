@@ -48,7 +48,8 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[686] = "Shadow Bolt", [348] = "Immolate", [172] = "Corruption", [980] = "Bane of Agony", [5019] = "Shoot",
 	[18265] = "Siphon Life", [1316697] = "Wrack", [1293817] = "Conflagrate", [412758] = "Incinerate",
 	[7384] = "Overpower", [5308] = "Execute", [7386] = "Sunder Armor", [6572] = "Revenge", [2565] = "Shield Block",
-	[12809] = "Concussion Blow", [23922] = "Shield Slam" }
+	[12809] = "Concussion Blow", [23922] = "Shield Slam",
+	[1978] = "Serpent Sting", [13165] = "Aspect of the Hawk" } -- looked up early by the tracker's DoT/buff lists
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -345,6 +346,21 @@ cds["Bloodrage"] = { now, 60 }
 fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 3, "cooldown started: moves on, got " .. T.step)
 C_Spell.GetSpellCooldown = nil
 fire("PLAYER_REGEN_ENABLED")
+
+-- before the pull: Defensive Stance skips Charge; Battle Stance brings it back
+local chargeOk = false
+C_Spell.IsSpellUsable = function(name) if name == "Charge" then return chargeOk, false end return true, false end
+ns.Tracker.Reset(); assert(T.step == 2, "Defensive Stance: Charge skipped, got " .. T.step)
+chargeOk = true
+fire("UPDATE_SHAPESHIFT_FORM"); assert(T.step == 1, "Battle Stance: back to Charge, got " .. T.step)
+chargeOk = false
+fire("UPDATE_SHAPESHIFT_FORM"); assert(T.step == 2, "back to Defensive: skipped again, got " .. T.step)
+-- once you've started the rotation it no longer jumps back
+chargeOk = true
+fire("UPDATE_SHAPESHIFT_FORM"); cast(100); assert(T.step == 2 and not T.untouched, "Charge cast: on to Bloodrage")
+fire("SPELL_UPDATE_USABLE"); assert(T.step == 2, "started: stays put, got " .. T.step)
+C_Spell.IsSpellUsable = nil
+fire("PLAYER_REGEN_ENABLED")
 ns.Tracker.Toggle()
 
 
@@ -513,6 +529,43 @@ end
 -- warrior profiles untouched (stored per class)
 function UnitClass() return "Warrior", "WARRIOR" end
 assert(ns.Profiles.Get("Charge, Bloodrage, Rend"), "warrior presets still there")
+
+------------------------------------------------------------------ hunter
+print("== hunter")
+function UnitClass() return "Hunter", "HUNTER" end
+for id, n in pairs({ [75] = "Auto Shot", [2973] = "Raptor Strike", [1978] = "Serpent Sting", [3044] = "Arcane Shot",
+	[1130] = "Hunter's Mark", [13165] = "Aspect of the Hawk", [2643] = "Multi-Shot", [19434] = "Aimed Shot",
+	[3045] = "Rapid Fire", [1293241] = "Summon Hawk", [19577] = "Intimidation", [19574] = "Bestial Wrath" }) do
+	names[id] = n
+end
+local ha, hs, hm = ns.Presets.Install()
+print("hunter added", ha, "missing", table.concat(hm, ","))
+assert(ha == 8 and #hm == 0, "8 hunter presets")
+-- learned spells decide the pick; Aimed Shot / Rapid Fire are optional
+local hunterKnows = {}
+IsPlayerSpell = function(id) return hunterKnows[id] or false end
+ns.knownByName = nil
+for _, id in ipairs({ 75, 2973, 1978, 3044, 1130, 13165, 2643 }) do hunterKnows[id] = true end
+known = {} -- nothing to find by name either
+mockSpec = "No spec"
+level = 20
+print("hunter 20, no Aimed Shot / Rapid Fire:", ns.Profiles.ActiveName())
+assert(ns.Profiles.ActiveName() == "Multi-Shot", "optional steps don't block auto-switch")
+mockSpec = "Beast Mastery"
+level = 26
+assert(ns.Profiles.ActiveName() == "Multi-Shot", "BM without the Summon Hawk talent: stays on Multi-Shot")
+hunterKnows[1293241] = true
+print("hunter 26 BM with Summon Hawk:", ns.Profiles.ActiveName())
+assert(ns.Profiles.ActiveName() == "BM: Summon Hawk")
+level = 40
+hunterKnows[19577], hunterKnows[19574] = true, true
+assert(ns.Profiles.ActiveName() == "BM: Bestial Wrath")
+assert(#ns.Profiles.MissingSpells(ns.Profiles.Get("BM: Bestial Wrath")) == 0)
+IsPlayerSpell = nil
+ns.knownByName = nil
+mockSpec = "Arms"
+function UnitClass() return "Warrior", "WARRIOR" end
+print("  hunter ok")
 
 -- hovering a tracker icon shows the spell tooltip, at the rank you know,
 -- and still works with the tracker locked

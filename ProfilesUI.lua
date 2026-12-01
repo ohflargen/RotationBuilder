@@ -275,7 +275,7 @@ function PUI.Create(parent)
 		if ns.Presets.Available() then
 			GameTooltip:AddLine("Ready-made rotations for your class, one per level range, based on the Icy Veins guide for this game. Auto-switch picks the right one as you level. Edit them freely.", 1, 1, 1, true)
 		else
-			GameTooltip:AddLine("No suggested rotations for your class yet (Warrior and Warlock so far). Record some test fights in tab 1 and use Statistical pick instead.", 1, 0.82, 0, true)
+			GameTooltip:AddLine("No suggested rotations for your class yet (Warrior, Warlock and Hunter so far). Record some test fights in tab 1 and use Statistical pick instead.", 1, 0.82, 0, true)
 		end
 		GameTooltip:Show()
 	end)

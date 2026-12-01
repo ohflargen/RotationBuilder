@@ -418,7 +418,7 @@ Tracker.ClearDotTimers = ClearDotTimers
 ---------------------------------------------------------------------------
 
 -- Spells that light up on their own; pressing one out of order isn't a mistake.
-local REACTIVE = { 6572, 7384, 5308, 20230, 14251, 19306 } -- Revenge, Overpower, Execute, Retaliation, Riposte, Counterattack
+local REACTIVE = { 6572, 7384, 5308, 20230, 14251, 19306, 1495 } -- Revenge, Overpower, Execute, Retaliation, Riposte, Counterattack, Mongoose Bite
 local reactiveNames
 
 local function IsReactive(id)
@@ -486,7 +486,7 @@ Tracker.OnCooldown = OnCooldown
 
 -- Self buffs: skipped while you already have them (Battle Shout lasts two
 -- minutes, so it isn't re-cast every pull).
-local SELF_BUFFS = { 6673 } -- Battle Shout
+local SELF_BUFFS = { 6673, 13165 } -- Battle Shout, Aspect of the Hawk
 local buffNames
 
 local function BuffUp(id)
@@ -603,6 +603,7 @@ function Tracker.Refresh(keep)
 	Tracker.lastActive = name
 	BuildView(profile)
 	Tracker.step, Tracker.finished = 1, false
+	Tracker.untouched = not orig
 	if orig then
 		Tracker.step = #Tracker.seq + 1
 		for i = 1, #Tracker.seq do
@@ -623,6 +624,7 @@ end
 
 function Tracker.Reset()
 	Tracker.step, Tracker.finished = 1, false
+	Tracker.untouched = true
 	Settle()
 	Render()
 end
@@ -760,6 +762,7 @@ end
 
 local function Advance()
 	Tracker.lastAdvance = GetTime()
+	Tracker.untouched = false -- you've started the rotation
 	Tracker.step = Tracker.step + 1
 	-- "repeat!" only when it really goes back to the start, not on every
 	-- filler cast while the DoTs are still ticking.
@@ -787,7 +790,7 @@ local function OnCastStart(spellID, guid)
 	if not (hud and Tracker.Tracking()) or Tracker.finished or #Tracker.seq == 0 then return end
 	local want = Tracker.seq[Tracker.step]
 	if ns.SameSpell(want, spellID) then
-		pending[guid] = { step = Tracker.step, finished = Tracker.finished, want = want }
+		pending[guid] = { step = Tracker.step, finished = Tracker.finished, want = want, untouched = Tracker.untouched }
 		Tracker.ahead = CastRemaining()
 		Advance()
 		Tracker.ahead = 0
@@ -828,7 +831,7 @@ local function OnCastStopped(guid)
 	if not p then return end
 	pending[guid] = nil
 	if p.step then
-		Tracker.step, Tracker.finished = p.step, p.finished
+		Tracker.step, Tracker.finished, Tracker.untouched = p.step, p.finished, p.untouched
 		Render()
 	end
 end
@@ -863,7 +866,17 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		buttons = nil -- bar addons create their buttons late
 		Tracker.Refresh()
 	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
-		or event == "SPELL_UPDATE_COOLDOWN" then
+		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
+		-- Nothing cast yet: re-check from the top, so a step skipped a moment
+		-- ago comes back once it's allowed (switch to Battle Stance and
+		-- Charge reappears; Bloodrage's cooldown runs out).
+		if Tracker.untouched and #Tracker.seq > 0 then
+			local before = Tracker.step
+			Tracker.step, Tracker.finished = 1, false
+			Settle()
+			if Tracker.step ~= before then Render() end
+			return
+		end
 		-- Waiting on a DoT that's already on this target, a buff you already
 		-- have, a proc that just faded, or a step on cooldown? Move on.
 		local cur = Tracker.seq[Tracker.step]
@@ -917,6 +930,7 @@ function Tracker.Init()
 	pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "target", "player")
 	pcall(events.RegisterEvent, events, "SPELL_UPDATE_USABLE")
 	pcall(events.RegisterEvent, events, "SPELL_UPDATE_COOLDOWN")
+	pcall(events.RegisterEvent, events, "UPDATE_SHAPESHIFT_FORM") -- stance changes
 	pcall(events.RegisterEvent, events, "PLAYER_SPECIALIZATION_CHANGED")
 	pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
 	pcall(events.RegisterEvent, events, "CHARACTER_POINTS_CHANGED")
