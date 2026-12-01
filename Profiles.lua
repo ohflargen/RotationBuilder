@@ -236,6 +236,7 @@ local function KnownRank(id)
 	end
 	return ns.knownIdByName[ns.SpellName(id)] or id
 end
+ns.KnownRank = KnownRank
 
 function ns.SetStepTooltip(tt, id)
 	if ns.IsItem(id) then

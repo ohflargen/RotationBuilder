@@ -44,8 +44,13 @@ function Chain:Node(i)
 	n.icon:SetPoint("CENTER")
 	AddCircleMask(n, n.icon)
 
-	n.num = n:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	-- Under the icon: the step number in the editor, or (on the HUD) the key
+	-- bound to the action button holding that spell.
+	n.num = n:CreateFontString(nil, "OVERLAY", self.keybinds and "NumberFontNormal" or "GameFontNormalSmall")
 	n.num:SetPoint("TOP", n, "BOTTOM", 0, -1)
+	-- Seconds until a queued spell is ready (dynamic priority mode)
+	n.cdText = n:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+	n.cdText:SetPoint("CENTER")
 
 	-- Gentle pulse for the current step
 	n.pulse = n.ring:CreateAnimationGroup()
@@ -59,6 +64,11 @@ function Chain:Node(i)
 		if not self.spellID then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		ns.SetStepTooltip(GameTooltip, self.spellID)
+		if self.priority then -- dynamic mode: why it's here
+			if self.hint then GameTooltip:AddLine(self.hint, 0.6, 0.8, 1, true) end
+			GameTooltip:Show()
+			return
+		end
 		if self.unknown then
 			GameTooltip:AddLine(ns.IsItem(self.spellID) and "Not in your bags: skipped, and hidden while RotationBuilder is closed."
 				or "Not learned yet: skipped, and hidden while RotationBuilder is closed.", 1, 0.4, 0.3, true)
@@ -105,7 +115,13 @@ function Chain:SetSpells(spells, x0, y0, loopFrom, unknown)
 		n.spellID = id
 		n.unknown = unknown and unknown[i] or nil
 		n.icon:SetTexture(ns.SpellIcon(id))
-		n.num:SetText(i)
+		if self.keybinds then
+			n.num:SetText(ns.Keybind and ns.Keybind(id) or "")
+		else
+			n.num:SetText(i)
+		end
+		n.cdText:SetText("")
+		n.priority = nil
 		n.cx = x0 + (i - 1) * step + size / 2
 		n:ClearAllPoints()
 		n:SetPoint("CENTER", self.parent, "TOPLEFT", n.cx, y0 - size / 2)
@@ -167,7 +183,7 @@ function Chain:SetStates(current, flashWrong)
 			n.num:SetTextColor(1, 0.3, 0.3)
 		else
 			n:SetAlpha(state == "done" and 0.3 or (state == "next" and 0.8 or 1))
-			n.num:SetTextColor(1, 0.82, 0)
+			if self.keybinds then n.num:SetTextColor(1, 1, 1) else n.num:SetTextColor(1, 0.82, 0) end
 		end
 
 		local c
@@ -198,7 +214,8 @@ local Tracker = { step = 1, finished = false }
 ns.Tracker = Tracker
 
 local hud, chain, title, status
-local ICON, GAP, PAD = 36, 18, 10
+local ICON, GAP, PAD, POTION = 36, 14, 10, 30
+local TOP = -6 -- icons start this far below the top edge (no title row any more)
 
 local function SavePosition()
 	local point, _, relPoint, x, y = hud:GetPoint(1)
@@ -214,17 +231,44 @@ local function CreateHUD()
 	hud:SetScript("OnDragStart", function(self) if not ns.db.hud.locked then self:StartMoving() end end)
 	hud:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); SavePosition() end)
 
+	-- Fully transparent. While unlocked, a faint backdrop shows on mouseover
+	-- so you can find and drag it.
 	local bg = hud:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
-	bg:SetColorTexture(0, 0, 0, 0.35)
+	bg:SetColorTexture(0, 0, 0, 0)
 	hud.bg = bg
+	hud:SetScript("OnEnter", function() if not ns.db.hud.locked then bg:SetColorTexture(0, 0, 0, 0.3) end end)
+	hud:SetScript("OnLeave", function() bg:SetColorTexture(0, 0, 0, 0) end)
 
+	-- No title / step counter: kept as hidden placeholders so the sequence
+	-- code can still write to them.
 	title = hud:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:SetPoint("TOPLEFT", PAD, -6)
+	title:Hide()
 	status = hud:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	status:SetPoint("TOPRIGHT", -PAD, -7)
+	status:Hide()
 
 	chain = ns.NewChain(hud, ICON, GAP)
+	chain.keybinds = true
+
+	-- Potion reminders (dynamic mode): health and mana, left of the spells.
+	hud.potions = {}
+	for _, kind in ipairs({ "health", "mana" }) do
+		local b = CreateFrame("Frame", nil, hud)
+		b:SetSize(POTION, POTION)
+		b.ring = b:CreateTexture(nil, "BACKGROUND")
+		b.ring:SetSize(POTION + 4, POTION + 4)
+		b.ring:SetPoint("CENTER")
+		if kind == "health" then b.ring:SetColorTexture(1, 0.15, 0.15, 1) else b.ring:SetColorTexture(0.2, 0.5, 1, 1) end
+		AddCircleMask(b, b.ring)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(POTION - 4, POTION - 4)
+		b.icon:SetPoint("CENTER")
+		AddCircleMask(b, b.icon)
+		b.key = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+		b.key:SetPoint("TOP", b, "BOTTOM", 0, -1)
+		b:Hide()
+		hud.potions[kind] = b
+	end
 
 	local p = ns.db.hud.point
 	hud:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -236,7 +280,7 @@ local function ApplyLock()
 	if not hud then return end
 	local locked = ns.db.hud.locked
 	hud:EnableMouse(not locked)
-	hud.bg:SetColorTexture(0, 0, 0, locked and 0.2 or 0.45)
+	hud.bg:SetColorTexture(0, 0, 0, 0)
 	for _, n in ipairs(chain.nodes) do
 		-- Locked: clicks go through to the world, but hovering still shows
 		-- the spell tooltip (where the client can split the two).
@@ -355,10 +399,14 @@ end
 -- out before then counts as already gone, so it's prompted in time.
 Tracker.ahead = 0
 
+-- Re-apply a DoT once it has this many seconds or less left (clipping the
+-- last tick is better than letting it drop).
+local REFRESH = 2
+
 local function TimerUp(name)
 	local t = dotCasts[TargetKey()]
 	t = t and t[name]
-	return t ~= nil and (GetTime() + Tracker.ahead - t) < Duration(name)
+	return t ~= nil and (GetTime() + Tracker.ahead - t) < Duration(name) - REFRESH
 end
 
 -- Skip this DoT step? Only with a live enemy targeted.
@@ -369,7 +417,7 @@ local function DotUp(id)
 	local up, _, expires = MyDebuffOnTarget(name)
 	if up == true then
 		Tracker.auraMode = "read" -- we can see our debuffs: trust what we read
-		if expires and expires - GetTime() <= Tracker.ahead then return false end
+		if expires and expires - GetTime() <= Tracker.ahead + REFRESH then return false end
 		return true
 	end
 	if up == false and Tracker.auraMode == "read" then return false end
@@ -571,14 +619,18 @@ end
 
 -- Following your casts? Yes while the tracker is shown, and also while it's
 -- hidden if the action bar glow is on (glow-only mode).
+local function Priority() return ns.db.hud.mode == "priority" end
+Tracker.Priority = Priority
+
 function Tracker.Tracking()
 	local glowOnly = ns.db.hud.glowOnly and ns.db.hud.glowBars ~= false
-	return (ns.db.hud.shown or glowOnly) and #Tracker.seq > 0 and true or false
+	local have = Priority() or #Tracker.seq > 0
+	return (ns.db.hud.shown or glowOnly) and have and true or false
 end
 
 function Tracker.UpdateVisibility()
 	if not hud then return end
-	local want = ns.db.hud.shown and #Tracker.seq > 0
+	local want = ns.db.hud.shown and (Priority() or #Tracker.seq > 0)
 	if want and ns.db.hud.combatOnly and not (InCombatLockdown() or UnitAffectingCombat("player")) then
 		want = false
 	end
@@ -591,6 +643,20 @@ end
 -- step if it's still the same rotation.
 function Tracker.Refresh(keep)
 	if not hud then CreateHUD() end
+	if Priority() then
+		-- Dynamic mode: the engine decides; the step-by-step state is empty
+		-- so the sequence event handlers stay idle.
+		Tracker.seq, Tracker.map, Tracker.unknown, Tracker.loopFrom = {}, {}, {}, nil
+		Tracker.step, Tracker.finished = 1, false
+		ns.Engine.Rebuild()
+		ns.Engine.Update()
+		Tracker.RenderPriority()
+		ApplyLock()
+		Tracker.UpdateVisibility()
+		return
+	end
+	for _, n in ipairs(chain.nodes) do n.priority = nil end
+	Tracker.RenderPotions() -- hides the potion icons/glows outside dynamic mode
 	local profile, name = ns.Profiles.Active()
 	-- Only hold your place mid-fight (or when progress carries between
 	-- fights). Out of combat a changed rotation starts at step 1, so a newly
@@ -612,10 +678,10 @@ function Tracker.Refresh(keep)
 	end
 	Settle()
 	if #Tracker.seq > 0 then
-		local loops = Tracker.loopFrom ~= nil
-		local w = chain:SetSpells(Tracker.seq, PAD, -26, Tracker.loopFrom, Tracker.unknown)
+		-- No "repeats" bracket on the HUD (the editor still shows it).
+		local w = chain:SetSpells(Tracker.seq, PAD, TOP, nil, Tracker.unknown)
 		for _, n in ipairs(chain.nodes) do n.hint = profile.notes end
-		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), 160), 26 + ICON * 1.25 + 34)
+		hud:SetSize(math.max(w + PAD * 2, 60), -TOP + ICON * 1.25 + 20)
 		Render()
 	end
 	ApplyLock()
@@ -623,6 +689,7 @@ function Tracker.Refresh(keep)
 end
 
 function Tracker.Reset()
+	if Priority() then Tracker.Refresh(); return end
 	Tracker.step, Tracker.finished = 1, false
 	Tracker.untouched = true
 	Settle()
@@ -632,7 +699,7 @@ end
 function Tracker.Toggle()
 	if not hud then CreateHUD() end
 	local profile = ns.Profiles.Active()
-	if not ns.db.hud.shown and (not profile or #profile.spells == 0) then
+	if not ns.db.hud.shown and not Priority() and (not profile or #profile.spells == 0) then
 		ns.Print("No active profile with spells. Open /rb and click Profiles to make one.")
 		return
 	end
@@ -721,7 +788,11 @@ function Tracker.UpdateGlow()
 	local want
 	local inCombat = InCombatLockdown() or UnitAffectingCombat("player")
 	if inCombat and hud and Tracker.Tracking() and ns.db.hud.glowBars ~= false and not Tracker.finished then
-		want = Tracker.seq[Tracker.step]
+		if Priority() then
+			want = ns.Engine.now and ns.Engine.now.id
+		else
+			want = Tracker.seq[Tracker.step]
+		end
 	end
 	if not buttons or #buttons == 0 then CollectButtons() end
 	for _, b in ipairs(buttons) do
@@ -732,6 +803,208 @@ function Tracker.UpdateGlow()
 		elseif glows[b] and glows[b]:IsShown() then
 			glows[b].anim:Stop()
 			glows[b]:Hide()
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Key bindings: the text the action bar shows on the button holding a
+-- spell/item (e.g. "1", "s-3", "M4"), so the tracker matches your keys.
+---------------------------------------------------------------------------
+
+-- Binding commands for the default bars (when a button has no hotkey text).
+local BAR_COMMANDS = {
+	ActionButton = "ACTIONBUTTON", MultiBarBottomLeftButton = "MULTIACTIONBAR1BUTTON",
+	MultiBarBottomRightButton = "MULTIACTIONBAR2BUTTON", MultiBarRightButton = "MULTIACTIONBAR3BUTTON",
+	MultiBarLeftButton = "MULTIACTIONBAR4BUTTON", MultiBar5Button = "MULTIACTIONBAR5BUTTON",
+	MultiBar6Button = "MULTIACTIONBAR6BUTTON", MultiBar7Button = "MULTIACTIONBAR7BUTTON",
+}
+
+local function ButtonKey(b)
+	local hk = b.HotKey
+	if type(hk) ~= "table" then
+		local bn = b.GetName and b:GetName()
+		hk = type(bn) == "string" and _G[bn .. "HotKey"] or nil
+	end
+	if type(hk) == "table" and hk.GetText then
+		local ok, t = pcall(hk.GetText, hk)
+		if ok and type(t) == "string" and ns.Readable(t) and t ~= "" and t ~= RANGE_INDICATOR and t ~= "●" then return t end
+	end
+	local name = b.GetName and b:GetName()
+	local prefix, idx = (name or ""):match("^(.-)(%d+)$")
+	local cmd = prefix and BAR_COMMANDS[prefix]
+	if cmd and GetBindingKey then
+		local key = GetBindingKey(cmd .. idx)
+		if key then
+			return (GetBindingText and GetBindingText(key, true)) or key
+		end
+	end
+end
+
+local keyCache = {}
+local function Keybind(id)
+	if not id then return "" end
+	local k = keyCache[id]
+	if k then return k end
+	if not buttons or #buttons == 0 then CollectButtons() end
+	k = ""
+	local fallbackKey
+	for _, b in ipairs(buttons) do
+		local sid = ButtonSpell(b)
+		if sid and ns.SameSpell(id, sid) then
+			local key = ButtonKey(b)
+			if key then
+				if b:IsVisible() then k = key; break end
+				fallbackKey = fallbackKey or key
+			end
+		end
+	end
+	if k == "" then k = fallbackKey or "" end
+	keyCache[id] = k
+	return k
+end
+ns.Keybind = Keybind
+
+function Tracker.UpdateKeybinds()
+	wipe(keyCache)
+	if not chain then return end
+	for _, n in ipairs(chain.nodes) do
+		if n:IsShown() and n.spellID then n.num:SetText(Keybind(n.spellID)) end
+	end
+	if hud and hud.potions then
+		for kind, b in pairs(hud.potions) do
+			local item = ns.Engine.potion[kind]
+			b.key:SetText(item and Keybind(-item) or "")
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Dynamic priority rendering
+---------------------------------------------------------------------------
+
+local function PotionWidth()
+	local n = 0
+	for _, kind in ipairs({ "health", "mana" }) do
+		if ns.Engine.potion[kind] and ns.db.hud.potions then n = n + 1 end
+	end
+	return n * (POTION + 8)
+end
+
+function Tracker.RenderPriority()
+	if not hud or not Priority() then return end
+	local E = ns.Engine
+	local states = {}
+	if E.now then states[1] = E.now end
+	for _, st in ipairs(E.queue) do states[#states + 1] = st end
+	local ids = {}
+	for i, st in ipairs(states) do ids[i] = st.id end
+
+	local px = PotionWidth()
+	local w = chain:SetSpells(ids, PAD + px, TOP)
+	-- Gold pulsing ring only on a spell that's actually ready to press.
+	chain:SetStates(E.now and 1 or nil)
+	for i, st in ipairs(states) do
+		local n = chain.nodes[i]
+		n.priority = true
+		local e = st.entry or {}
+		local hint = e.note or ""
+		if st.fallback then hint = "Nothing else is ready: let auto attack / your wand work."
+		elseif not st.ready then hint = hint .. "\n|cffaaaaaa" .. (st.why or "") .. "|r" end
+		n.hint = hint
+		if not st.ready then
+			n:SetAlpha(0.45)
+			n.icon:SetDesaturated(true)
+			n.cdText:SetText((st.wait and st.wait < 600 and st.wait >= 1) and string.format("%d", math.ceil(st.wait)) or "")
+		end
+	end
+	-- Lines between nodes read as "then"; keep them faint.
+	for i = 1, #chain.lines do chain.lines[i]:SetColorTexture(0.45, 0.45, 0.45, 0.35) end
+
+	-- Potions sit left of the spells, vertically centred on them.
+	local slot = 0
+	for _, kind in ipairs({ "health", "mana" }) do
+		local b, item = hud.potions[kind], E.potion[kind]
+		if item and ns.db.hud.potions then
+			b:ClearAllPoints()
+			b:SetPoint("CENTER", hud, "TOPLEFT", PAD + slot * (POTION + 8) + POTION / 2, TOP - ICON / 2)
+			b.icon:SetTexture(ns.SpellIcon(-item))
+			b.key:SetText(Keybind(-item))
+			slot = slot + 1
+		else
+			b:Hide()
+		end
+	end
+	hud:SetSize(math.max(w + px + PAD * 2, 60), -TOP + ICON * 1.25 + 20)
+	Tracker.RenderPotions()
+	Tracker.UpdateGlow()
+end
+
+-- Action bar glow for potion buttons (red / blue), separate from the spell glow.
+local potionGlows = {}
+
+local function PotionGlow(b, kind)
+	local g = potionGlows[b]
+	if not g then
+		g = CreateFrame("Frame", nil, b)
+		g:SetAllPoints(b)
+		g:SetFrameLevel(b:GetFrameLevel() + 6)
+		g.tex = g:CreateTexture(nil, "OVERLAY")
+		g.tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+		g.tex:SetBlendMode("ADD")
+		g.tex:SetPoint("CENTER")
+		local w = b:GetWidth()
+		g.tex:SetSize(w * 1.8, w * 1.8)
+		potionGlows[b] = g
+	end
+	g.kind = kind
+	return g
+end
+
+-- Show a widget according to a potion state: "show", "hide", or a colour
+-- from the client (its alpha is hidden from us but the game applies it).
+local function Apply(state, frame, regions, r, g, b)
+	if state == "hide" then frame:Hide(); return end
+	frame:Show()
+	if state == "show" then
+		for _, reg in ipairs(regions) do
+			if reg.SetVertexColor then reg:SetVertexColor(r or 1, g or 1, b or 1, 1)
+			elseif reg.SetTextColor then reg:SetTextColor(1, 1, 1, 1) end
+		end
+		return
+	end
+	for _, reg in ipairs(regions) do
+		local ok
+		if reg.SetVertexColor then
+			ok = pcall(function() local _, _, _, a = state:GetRGBA(); reg:SetVertexColor(r or 1, g or 1, b or 1, a) end)
+		elseif reg.SetTextColor then
+			ok = pcall(function() reg:SetTextColor(state:GetRGBA()) end)
+		end
+		if not ok then frame:Hide(); return end
+	end
+end
+
+function Tracker.RenderPotions()
+	if not hud or not hud.potions then return end
+	local E = ns.Engine
+	local active = Priority() and Tracker.Tracking()
+	if not buttons or #buttons == 0 then CollectButtons() end
+	for _, kind in ipairs({ "health", "mana" }) do
+		local item = E.potion[kind]
+		local state = (active and item and ns.db.hud.potions) and E.potionState[kind] or "hide"
+		local b = hud.potions[kind]
+		if hud:IsShown() then Apply(state, b, { b.icon, b.ring, b.key }) else b:Hide() end
+		-- Glow the action button(s) holding it.
+		local glow = ns.db.hud.glowBars ~= false and state or "hide"
+		for _, btn in ipairs(buttons) do
+			local sid = item and ButtonSpell(btn)
+			if sid and sid == -item then
+				local pg = PotionGlow(btn, kind)
+				if kind == "health" then Apply(glow, pg, { pg.tex }, 1, 0.2, 0.2)
+				else Apply(glow, pg, { pg.tex }, 0.3, 0.6, 1) end
+			elseif potionGlows[btn] and potionGlows[btn].kind == kind then
+				potionGlows[btn]:Hide()
+			end
 		end
 	end
 end
@@ -864,7 +1137,9 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		Tracker.UpdateVisibility()
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" then
 		buttons = nil -- bar addons create their buttons late
+		wipe(keyCache)
 		Tracker.Refresh()
+		C_Timer.After(2, Tracker.UpdateKeybinds)
 	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
 		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
 		-- Nothing cast yet: re-check from the top, so a step skipped a moment
@@ -886,7 +1161,9 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 			Render()
 		end
 	elseif event == "ACTIONBAR_SLOT_CHANGED" or event == "ACTIONBAR_PAGE_CHANGED"
-		or event == "UPDATE_BONUS_ACTIONBAR" then
+		or event == "UPDATE_BONUS_ACTIONBAR" or event == "UPDATE_BINDINGS" then
+		-- Bar addons update their hotkey text a moment later.
+		C_Timer.After(0.2, Tracker.UpdateKeybinds)
 		Tracker.UpdateGlow()
 	elseif event == "SPELLS_CHANGED" or event == "CHARACTER_POINTS_CHANGED" then
 		-- A talent or new spell may make a different rotation usable. Only
@@ -935,11 +1212,12 @@ function Tracker.Init()
 	pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
 	pcall(events.RegisterEvent, events, "CHARACTER_POINTS_CHANGED")
 	for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
-		"BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
+		"UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
 		pcall(events.RegisterEvent, events, e)
 	end
+	ns.Engine.Init()
 end
 
 -- Key binding entry points (see Bindings.xml)
-function RotationBuilder_ToggleHUD() Tracker.Toggle() end
-function RotationBuilder_ResetSequence() Tracker.Reset() end
+function RotationBuilder_ToggleHUD() if ns.db then Tracker.Toggle() end end
+function RotationBuilder_ResetSequence() if ns.db then Tracker.Reset() end end

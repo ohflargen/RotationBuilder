@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.9.0"
+ns.VERSION = "0.12.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -209,6 +209,17 @@ local function InitDB()
 	if hud.combatOnly == nil then hud.combatOnly = false end
 	hud.point = hud.point or { "CENTER", "CENTER", 0, -180 }
 	hud.scale = hud.scale or 1
+	-- Dynamic priority mode is the default. "sequence" is the step-by-step
+	-- profile tracker (/rb mode switches).
+	if hud.mode == nil then hud.mode = "priority" end
+	if hud.potions == nil then hud.potions = true end
+	if hud.cooldowns == nil then hud.cooldowns = true end -- combat buffs (Blood Fury etc.) in the priority
+	if hud.queue == nil then hud.queue = 3 end            -- upcoming spells shown after the current one
+	hud.healthPct = hud.healthPct or 20
+	hud.manaPct = hud.manaPct or 10
+	db.cd = db.cd or {}        -- learned cooldown lengths by spell name
+	db.buffDur = db.buffDur or {} -- learned self-buff durations by spell name
+	db.combatBuffs = db.combatBuffs or {} -- spells learned to be short combat buffs
 	ns.db = db
 end
 
@@ -220,6 +231,11 @@ local HELP = {
 	"|cffffff00/rb|r - open the window",
 	"|cffffff00/rb profiles|r - edit rotation profiles and the on-screen tracker",
 	"|cffffff00/rb hud|r - show/hide the on-screen sequence tracker",
+	"|cffffff00/rb mode|r - switch the tracker between dynamic priority and your step-by-step profiles",
+	"|cffffff00/rb why|r - show how every spell in the priority is scored right now",
+	"|cffffff00/rb potions|r - toggle the low health / mana potion reminder",
+	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
+	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
@@ -247,6 +263,31 @@ local function HandleSlash(msg)
 		ns.Tracker.Toggle()
 	elseif cmd == "reset" then
 		ns.Tracker.Reset()
+	elseif cmd == "mode" then
+		local hud = ns.db.hud
+		hud.mode = (hud.mode == "priority") and "sequence" or "priority"
+		ns.Print("Tracker mode:", hud.mode == "priority"
+			and "|cff00ff00dynamic priority|r (built-in " .. ns.Engine.SpecLabel() .. " priority)"
+			or "|cffffd100step-by-step|r (your active profile)")
+		ns.Tracker.Refresh()
+		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
+	elseif cmd == "why" then
+		ns.UI.Show(ns.Engine.WhyReport())
+	elseif cmd == "potions" then
+		ns.db.hud.potions = not ns.db.hud.potions
+		ns.Print("Potion reminder", ns.db.hud.potions and "on" or "off")
+		ns.Engine.UpdatePotions()
+	elseif cmd == "hp" or cmd == "mana" then
+		local n, key = tonumber(rest), cmd == "hp" and "healthPct" or "manaPct"
+		if n and n >= 1 and n <= 99 then
+			ns.db.hud[key] = n
+			ns.Engine.ResetCurves()
+		end
+		ns.Print("Potion reminder at", ns.db.hud.healthPct .. "% health,", ns.db.hud.manaPct .. "% mana")
+	elseif cmd == "queue" then
+		local n = tonumber(rest)
+		if n and n >= 0 and n <= 5 then ns.db.hud.queue = math.floor(n); ns.Tracker.Refresh() end
+		ns.Print("Upcoming spells shown:", ns.db.hud.queue)
 	elseif cmd == "use" then
 		if ns.Profiles.Get(rest) then
 			ns.Profiles.SetAuto(false)

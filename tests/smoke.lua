@@ -14,6 +14,10 @@ function UnitGUID() return "P1" end
 function UnitPowerType() return 1, "RAGE" end
 function UnitPower() return power end
 function UnitPowerMax() return 100 end
+mockHealth, mockCreature = 1000, "Humanoid"
+function UnitHealth() return mockHealth end
+function UnitHealthMax() return 1000 end
+function UnitCreatureType() return mockCreature end
 function InCombatLockdown() return false end
 function UnitAffectingCombat() return false end
 mockTarget, mockAuras = false, {}
@@ -116,10 +120,12 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "Engine.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
+assert(ns.db.hud.mode == "priority", "dynamic priority is the default")
+ns.db.hud.mode = "sequence" -- the step-by-step tests below; priority mode has its own section
 fire("PLAYER_ENTERING_WORLD")
 print("== level 15 snapshot:", #ns.db.known["Tester-Realm"][15])
 
@@ -494,11 +500,14 @@ do
 	start(686, "c2", 1.7); assert(T.step == 2, "Shadow Bolt start: Immolate up, bolt again")
 	fire("UNIT_SPELLCAST_INTERRUPTED", "player", "c2", 686); assert(T.step == 2, "interrupt restores")
 	now = 2005; start(686, "c3", 1.7); land(686, "c3")
-	-- Immolate landed at 2002 (lasts to 2017): at 2016 it's still up, but the bolt
-	-- started then lands at 2017.7 after it drops, so Immolate is next.
-	now = 2016; start(686, "c4", 1.7); assert(T.step == 1, "look-ahead: Immolate due when this bolt lands, got " .. T.step)
-	T.Reset() -- (sanity) without a cast in progress, still up at 2016
-	assert(T.step == 2, "still up at 2016 without look-ahead")
+	-- Immolate landed at 2002 (lasts to 2017) and is due again with < 2 s left
+	-- (from 2015). At 2013.5 it has 3.5 s left, but the bolt started then lands
+	-- at 2015.2, inside the refresh window, so Immolate is next.
+	now = 2013.5; start(686, "c4", 1.7); assert(T.step == 1, "look-ahead: Immolate due when this bolt lands, got " .. T.step)
+	T.Reset() -- (sanity) without a cast in progress, still up at 2013.5
+	assert(T.step == 2, "still up at 2013.5 without look-ahead")
+	now = 2015.5; T.Reset()
+	assert(T.step == 1, "under 2 s left: refresh due, got " .. T.step)
 	fire("PLAYER_REGEN_ENABLED"); issecretvalue = nil; mockTarget, mockAuras = false, {}
 	print("  cast-start timing ok")
 
