@@ -1,0 +1,261 @@
+local ADDON, ns = ...
+
+-- Main window, organised as tabs in workflow order:
+--   1 Test rotations  -> name a rotation, fight, compare
+--   2 Build profiles  -> turn the winner into an on-screen sequence
+--   3 Details         -> last fight and data-source status
+
+local UI = {}
+ns.UI = UI
+
+local frame, scroll, edit
+local tabs, pages = {}, {}
+local activeTab = 1
+local currentView                -- function returning lines for the report area
+local currentView1, currentView3 -- last report chosen on tab 1 / tab 3
+local labelBox, testHint
+
+local MIN_RANKED = 3 -- fights per rotation before it's ranked
+
+local function SetLines(lines)
+	edit:SetText(table.concat(lines, "\n"))
+	edit:SetCursorPosition(0)
+	scroll:SetVerticalScroll(0)
+end
+
+local function MakeButton(parent, text, width, onClick)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(width, 22)
+	b:SetText(text)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function Text(parent, font, text, x, y, width)
+	local fs = parent:CreateFontString(nil, "OVERLAY", font)
+	fs:SetPoint("TOPLEFT", x, y)
+	if width then fs:SetWidth(width) end
+	fs:SetJustifyH("LEFT")
+	fs:SetText(text or "")
+	return fs
+end
+
+-- Put the shared report box inside a page, below `top` pixels.
+local function DockReport(page, top)
+	scroll:ClearAllPoints()
+	scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -top)
+	scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -22, 0)
+	scroll:Show()
+end
+
+---------------------------------------------------------------------------
+-- Tab 1: Test rotations
+---------------------------------------------------------------------------
+
+local function UpdateTestHint()
+	if not testHint then return end
+	local label, level = ns.db.settings.label, UnitLevel("player")
+	local n, nd = ns.CountPulls(label, level)
+	local name = "|cff40ff40" .. label .. "|r"
+	if n == 0 then
+		testHint:SetText(string.format("No fights recorded as %s at level %d yet. Go fight a few similar mobs.", name, level))
+	elseif nd < MIN_RANKED then
+		local extra = (nd < n) and " (some fights had no damage data; see Details > Status)" or ""
+		testHint:SetText(string.format("%s: %d fight(s) at level %d. Fight %d more to rank it%s.",
+			name, n, level, MIN_RANKED - nd, extra))
+	else
+		testHint:SetText(string.format("%s has %d fights at level %d and is ranked below. Change the name to test another rotation, or build a profile from the winner.",
+			name, n, level))
+	end
+end
+
+local function BuildTestPage(page)
+	Text(page, "GameFontHighlight",
+		"|cffffd1001.|r Name the rotation you're trying   |cffffd1002.|r Fight 3+ similar mobs   |cffffd1003.|r Compare, then try another",
+		0, 0, 652)
+
+	Text(page, "GameFontNormal", "Rotation you're testing:", 0, -28)
+	labelBox = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+	labelBox:SetSize(180, 20)
+	labelBox:SetPoint("TOPLEFT", 176, -24)
+	labelBox:SetAutoFocus(false)
+	local function apply()
+		ns.SetLabel(labelBox:GetText())
+		labelBox:ClearFocus()
+	end
+	labelBox:SetScript("OnEnterPressed", apply)
+	labelBox:SetScript("OnEscapePressed", function(self)
+		self:SetText(ns.db.settings.label)
+		self:ClearFocus()
+	end)
+	local applyBtn = MakeButton(page, "Apply", 60, apply)
+	applyBtn:SetPoint("LEFT", labelBox, "RIGHT", 6, 0)
+	local example = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	example:SetPoint("LEFT", applyBtn, "RIGHT", 8, 0)
+	example:SetText("e.g. rend-first, slam-spam")
+
+	testHint = Text(page, "GameFontHighlightSmall", "", 0, -54, 652)
+
+	local b1 = MakeButton(page, "Compare: this level", 140, function()
+		UI.ShowCompare(UnitLevel("player"))
+	end)
+	b1:SetPoint("TOPLEFT", 0, -78)
+	local b2 = MakeButton(page, "All levels", 90, function() UI.ShowCompare("all") end)
+	b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+	local go = MakeButton(page, "Found a winner?  Build a profile  >", 230, function() UI.SelectTab(2) end)
+	go:SetPoint("TOPRIGHT", 0, -78)
+end
+
+---------------------------------------------------------------------------
+-- Tab 3: Details
+---------------------------------------------------------------------------
+
+local function BuildDetailsPage(page)
+	local b1 = MakeButton(page, "Last fight", 100, function() UI.Show(ns.LastPullReport, 3) end)
+	b1:SetPoint("TOPLEFT", 0, 0)
+	local b2 = MakeButton(page, "Status", 100, function() UI.Show(ns.StatusReport, 3) end)
+	b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+	local hint = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("LEFT", b2, "RIGHT", 10, 0)
+	hint:SetText("Cast-by-cast timeline, and what data this client lets the addon read.")
+end
+
+---------------------------------------------------------------------------
+-- Window
+---------------------------------------------------------------------------
+
+local TAB_NAMES = { "1   Test rotations", "2   Build profiles", "3   Details" }
+
+local function Create()
+	frame = CreateFrame("Frame", "RotationBuilderFrame", UIParent, "BasicFrameTemplateWithInset")
+	frame:SetSize(680, 540)
+	frame:SetPoint("CENTER")
+	frame:SetFrameStrata("DIALOG")
+	frame:SetClampedToScreen(true)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", frame.StartMoving)
+	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+	frame:Hide()
+	tinsert(UISpecialFrames, "RotationBuilderFrame") -- close with Escape
+	-- The tracker shows every step while this window is open, and only the
+	-- usable ones (known spells, items you carry) while it's closed.
+	frame:SetScript("OnShow", function() if ns.Tracker then ns.Tracker.Refresh(true) end end)
+	frame:SetScript("OnHide", function() if ns.Tracker then ns.Tracker.Refresh(true) end end)
+
+	local title = frame.TitleText or frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	if not frame.TitleText then title:SetPoint("TOP", 0, -5) end
+	title:SetText("RotationBuilder")
+
+	for i, name in ipairs(TAB_NAMES) do
+		local t = MakeButton(frame, name, 160, function() UI.SelectTab(i) end)
+		t:SetHeight(26)
+		t:SetPoint("TOPLEFT", 14 + (i - 1) * 166, -30)
+		tabs[i] = t
+	end
+	local rule = frame:CreateTexture(nil, "ARTWORK")
+	rule:SetColorTexture(1, 0.82, 0, 0.35)
+	rule:SetPoint("TOPLEFT", 14, -60)
+	rule:SetPoint("TOPRIGHT", -14, -60)
+	rule:SetHeight(1)
+
+	for i = 1, 3 do
+		local p = CreateFrame("Frame", nil, frame)
+		p:SetPoint("TOPLEFT", 14, -68)
+		p:SetPoint("BOTTOMRIGHT", -14, 12)
+		p:Hide()
+		pages[i] = p
+	end
+
+	-- Shared report area (read-mostly; text can be selected and copied)
+	scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+	edit = CreateFrame("EditBox", nil, scroll)
+	edit:SetMultiLine(true)
+	edit:SetFontObject(ChatFontNormal)
+	edit:SetWidth(620)
+	edit:SetAutoFocus(false)
+	edit:SetScript("OnEscapePressed", edit.ClearFocus)
+	edit:SetScript("OnTextChanged", function(self, userInput)
+		if userInput and currentView then SetLines(currentView()) end
+	end)
+	scroll:SetScrollChild(edit)
+
+	BuildTestPage(pages[1])
+	ns.ProfilesUI.Create(pages[2])
+	BuildDetailsPage(pages[3])
+end
+
+function UI.SelectTab(i)
+	if not frame then Create() end
+	activeTab = i
+	for n, t in ipairs(tabs) do
+		if n == i then
+			t:LockHighlight()
+			t:GetFontString():SetTextColor(1, 0.82, 0)
+		else
+			t:UnlockHighlight()
+			t:GetFontString():SetTextColor(1, 1, 1)
+		end
+		pages[n]:SetShown(n == i)
+	end
+	scroll:Hide()
+	if i == 1 then
+		UI.RefreshLabel()
+		DockReport(pages[1], 108)
+		currentView = currentView1 or function() return ns.CompareReport(UnitLevel("player")) end
+		SetLines(currentView())
+	elseif i == 2 then
+		ns.ProfilesUI.Refresh()
+	else
+		DockReport(pages[3], 30)
+		currentView = currentView3 or ns.LastPullReport
+		SetLines(currentView())
+	end
+	frame:Show()
+end
+
+function UI.RefreshLabel()
+	if labelBox then labelBox:SetText(ns.db.settings.label) end
+	UpdateTestHint()
+end
+
+-- view: a function returning lines, or a list of lines. tab: 1 or 3.
+function UI.Show(view, tab)
+	if not frame then Create() end
+	if type(view) == "table" then
+		local lines = view
+		view = function() return lines end
+	end
+	tab = tab or 3
+	if tab == 1 then currentView1 = view else currentView3 = view end
+	UI.SelectTab(tab)
+end
+
+function UI.ShowCompare(level)
+	UI.Show(function() return ns.CompareReport(level) end, 1)
+end
+
+function UI.ShowProfiles()
+	UI.SelectTab(2)
+end
+
+function UI.IsOpen()
+	return frame ~= nil and frame:IsShown()
+end
+
+function UI.Toggle()
+	if frame and frame:IsShown() then
+		frame:Hide()
+	else
+		UI.SelectTab(activeTab)
+	end
+end
+
+-- Keep an open window current after each pull.
+function UI.OnPullSaved()
+	if not (frame and frame:IsShown()) then return end
+	UpdateTestHint()
+	if scroll:IsShown() and currentView then SetLines(currentView()) end
+	if activeTab == 2 then ns.ProfilesUI.Refresh() end
+end

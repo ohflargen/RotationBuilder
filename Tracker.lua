@@ -1,0 +1,931 @@
+local ADDON, ns = ...
+
+-- The on-screen sequence tracker: a dot-line-dot chain of spell icons.
+-- It only displays a recommendation; it never casts anything.
+
+local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
+local COLOR = {
+	current = { 1.0, 0.82, 0.0 },  -- gold ring on the spell to press now
+	wrong   = { 1.0, 0.2, 0.2 },   -- red flash on a wrong cast
+	line    = { 0.45, 0.45, 0.45 },
+}
+
+---------------------------------------------------------------------------
+-- Chain: reusable row of round icons joined by lines
+---------------------------------------------------------------------------
+
+local Chain = {}
+Chain.__index = Chain
+
+function ns.NewChain(parent, size, gap)
+	return setmetatable({ parent = parent, size = size, gap = gap, nodes = {}, lines = {}, spells = {} }, Chain)
+end
+
+local function AddCircleMask(owner, tex)
+	local mask = owner:CreateMaskTexture()
+	mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(tex)
+	tex:AddMaskTexture(mask)
+end
+
+function Chain:Node(i)
+	local n = self.nodes[i]
+	if n then return n end
+	n = CreateFrame("Button", nil, self.parent)
+	n:SetFrameLevel(self.parent:GetFrameLevel() + 2)
+	n:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+	n.ring = n:CreateTexture(nil, "BACKGROUND")
+	n.ring:SetPoint("CENTER")
+	AddCircleMask(n, n.ring)
+
+	n.icon = n:CreateTexture(nil, "ARTWORK")
+	n.icon:SetPoint("CENTER")
+	AddCircleMask(n, n.icon)
+
+	n.num = n:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	n.num:SetPoint("TOP", n, "BOTTOM", 0, -1)
+
+	-- Gentle pulse for the current step
+	n.pulse = n.ring:CreateAnimationGroup()
+	n.pulse:SetLooping("BOUNCE")
+	local a = n.pulse:CreateAnimation("Alpha")
+	a:SetFromAlpha(1)
+	a:SetToAlpha(0.35)
+	a:SetDuration(0.6)
+
+	n:SetScript("OnEnter", function(self)
+		if not self.spellID then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		ns.SetStepTooltip(GameTooltip, self.spellID)
+		if self.unknown then
+			GameTooltip:AddLine(ns.IsItem(self.spellID) and "Not in your bags: skipped, and hidden while RotationBuilder is closed."
+				or "Not learned yet: skipped, and hidden while RotationBuilder is closed.", 1, 0.4, 0.3, true)
+		end
+		local T = ns.Tracker
+		if not self.unknown and T and T.OnCooldown and T.OnCooldown(self.spellID) then
+			GameTooltip:AddLine("On cooldown: skipped for now, it comes back on a later pass.", 0.6, 0.8, 1, true)
+		elseif not self.unknown and T and T.NotNow and not ns.IsItem(self.spellID) then
+			if T.BuffUp(self.spellID) then
+				GameTooltip:AddLine("You already have this buff: skipped until it wears off.", 0.6, 0.8, 1, true)
+			elseif T.NotNow(self.spellID) then
+				GameTooltip:AddLine("Can't be used right now (needs a proc, a different stance or a shield, or you're in combat): skipped until it lights up.", 0.6, 0.8, 1, true)
+			end
+		end
+		if self.hint then GameTooltip:AddLine(self.hint, 0.6, 0.8, 1, true) end
+		GameTooltip:Show()
+	end)
+	n:SetScript("OnLeave", GameTooltip_Hide)
+
+	self.nodes[i] = n
+	return n
+end
+
+function Chain:Line(i)
+	local l = self.lines[i]
+	if not l then
+		l = self.parent:CreateTexture(nil, "BORDER")
+		self.lines[i] = l
+	end
+	return l
+end
+
+-- Lay out the chain for a list of spell IDs; returns total width.
+-- loopFrom (optional): draw a "repeats" bracket under steps loopFrom..end.
+-- unknown (optional): set of indexes for steps the player can't use yet
+-- (spell not learned, item not in bags); drawn dimmed.
+function Chain:SetSpells(spells, x0, y0, loopFrom, unknown)
+	self.spells = spells
+	x0, y0 = x0 or 0, y0 or 0
+	local size, gap = self.size, self.gap
+	local step = size + gap
+	for i, id in ipairs(spells) do
+		local n = self:Node(i)
+		n.spellID = id
+		n.unknown = unknown and unknown[i] or nil
+		n.icon:SetTexture(ns.SpellIcon(id))
+		n.num:SetText(i)
+		n.cx = x0 + (i - 1) * step + size / 2
+		n:ClearAllPoints()
+		n:SetPoint("CENTER", self.parent, "TOPLEFT", n.cx, y0 - size / 2)
+		n:Show()
+		if i > 1 then
+			local l = self:Line(i - 1)
+			l:ClearAllPoints()
+			l:SetPoint("LEFT", self.parent, "TOPLEFT", x0 + (i - 2) * step + size / 2, y0 - size / 2)
+			l:SetSize(step, 3)
+			l:Show()
+		end
+	end
+	for i = #spells + 1, #self.nodes do self.nodes[i]:Hide() end
+	for i = math.max(#spells, 1), #self.lines do self.lines[i]:Hide() end
+
+	-- "repeats" bracket under the looping part
+	if not self.loopLine then
+		self.loopLine = self.parent:CreateTexture(nil, "BORDER")
+		self.loopLine:SetColorTexture(0.45, 0.75, 1, 0.9)
+		self.loopText = self.parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		self.loopText:SetTextColor(0.45, 0.75, 1)
+		self.loopText:SetText("repeats")
+	end
+	if loopFrom and #spells > 0 then
+		local lf = math.max(1, math.min(loopFrom, #spells))
+		local left = x0 + (lf - 1) * step + 2
+		local right = x0 + (#spells - 1) * step + size - 2
+		self.loopLine:ClearAllPoints()
+		-- below the step numbers, leaving room for the enlarged current step
+		self.loopLine:SetPoint("TOPLEFT", self.parent, "TOPLEFT", left, y0 - size * 1.25 - 14)
+		self.loopLine:SetSize(math.max(right - left, 4), 2)
+		self.loopLine:Show()
+		self.loopText:ClearAllPoints()
+		self.loopText:SetPoint("LEFT", self.loopLine, "RIGHT", 4, 0)
+		self.loopText:Show()
+	else
+		self.loopLine:Hide()
+		self.loopText:Hide()
+	end
+	self.loopFrom = loopFrom
+	self:SetStates(nil)
+	return #spells > 0 and (#spells * step - gap) or 0
+end
+
+-- current: index of the step to press now (nil = plain display, all idle)
+function Chain:SetStates(current, flashWrong)
+	local size = self.size
+	for i = 1, #self.spells do
+		local n = self.nodes[i]
+		local state = not current and "idle" or (i < current and "done") or (i == current and "current") or "next"
+		local isCur = state == "current"
+		local iconSize = isCur and size * 1.25 or size
+		n:SetSize(iconSize, iconSize)
+		n.icon:SetSize(iconSize - 4, iconSize - 4)
+		n.ring:SetSize(iconSize + 4, iconSize + 4)
+		n.icon:SetDesaturated(state == "done" or n.unknown and true or false)
+		if n.unknown then
+			n:SetAlpha(0.3)
+			n.num:SetTextColor(1, 0.3, 0.3)
+		else
+			n:SetAlpha(state == "done" and 0.3 or (state == "next" and 0.8 or 1))
+			n.num:SetTextColor(1, 0.82, 0)
+		end
+
+		local c
+		if isCur then c = flashWrong and COLOR.wrong or COLOR.current
+		end -- used steps just fade (no ring)
+		if c then
+			n.ring:SetColorTexture(c[1], c[2], c[3], 1)
+			n.ring:Show()
+		else
+			n.ring:Hide()
+		end
+		if isCur and not flashWrong then n.pulse:Play() else n.pulse:Stop() end
+
+		if i > 1 then
+			local l = self.lines[i - 1]
+			local lc = COLOR.line
+			local la = (current and i <= current) and 0.35 or 0.9 -- faded behind you
+			l:SetColorTexture(lc[1], lc[2], lc[3], la)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- HUD
+---------------------------------------------------------------------------
+
+local Tracker = { step = 1, finished = false }
+ns.Tracker = Tracker
+
+local hud, chain, title, status
+local ICON, GAP, PAD = 36, 18, 10
+
+local function SavePosition()
+	local point, _, relPoint, x, y = hud:GetPoint(1)
+	ns.db.hud.point = { point, relPoint, x, y }
+end
+
+local function CreateHUD()
+	hud = CreateFrame("Frame", "RotationBuilderHUD", UIParent)
+	hud:SetFrameStrata("MEDIUM")
+	hud:SetClampedToScreen(true)
+	hud:SetMovable(true)
+	hud:RegisterForDrag("LeftButton")
+	hud:SetScript("OnDragStart", function(self) if not ns.db.hud.locked then self:StartMoving() end end)
+	hud:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); SavePosition() end)
+
+	local bg = hud:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0, 0, 0, 0.35)
+	hud.bg = bg
+
+	title = hud:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title:SetPoint("TOPLEFT", PAD, -6)
+	status = hud:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	status:SetPoint("TOPRIGHT", -PAD, -7)
+
+	chain = ns.NewChain(hud, ICON, GAP)
+
+	local p = ns.db.hud.point
+	hud:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+	hud:SetScale(ns.db.hud.scale or 1)
+	hud:Hide()
+end
+
+local function ApplyLock()
+	if not hud then return end
+	local locked = ns.db.hud.locked
+	hud:EnableMouse(not locked)
+	hud.bg:SetColorTexture(0, 0, 0, locked and 0.2 or 0.45)
+	for _, n in ipairs(chain.nodes) do
+		-- Locked: clicks go through to the world, but hovering still shows
+		-- the spell tooltip (where the client can split the two).
+		if locked and n.SetMouseClickEnabled and n.SetMouseMotionEnabled then
+			n:EnableMouse(true)
+			n:SetMouseClickEnabled(false)
+			n:SetMouseMotionEnabled(true)
+		else
+			n:EnableMouse(not locked)
+			if n.SetMouseClickEnabled then n:SetMouseClickEnabled(not locked) end
+		end
+	end
+end
+Tracker.ApplyLock = ApplyLock
+
+-- The steps the tracker shows. With the RotationBuilder window open you see
+-- every step (unusable ones dimmed and skipped); with it closed, only the
+-- spells you know and the items you carry.
+Tracker.seq, Tracker.map, Tracker.unknown = {}, {}, {}
+
+local function BuildView(profile)
+	local seq, map, unknown = {}, {}, {}
+	local full = ns.UI and ns.UI.IsOpen and ns.UI.IsOpen()
+	for i, id in ipairs(profile and profile.spells or {}) do
+		local known = ns.Profiles.Knows(id)
+		if full or known then
+			seq[#seq + 1] = id
+			map[#seq] = i
+			unknown[#seq] = not known or nil
+		end
+	end
+	local loopFrom
+	if profile and profile.loop and #seq > 0 then
+		loopFrom = #seq
+		for i = 1, #seq do
+			if map[i] >= (profile.loopFrom or 1) then loopFrom = i; break end
+		end
+	end
+	Tracker.seq, Tracker.map, Tracker.unknown, Tracker.loopFrom = seq, map, unknown, loopFrom
+end
+
+---------------------------------------------------------------------------
+-- DoT awareness: a damage-over-time step is skipped while your debuff is
+-- still on the target, so the rotation comes back to it only when it drops.
+---------------------------------------------------------------------------
+
+-- Known DoTs: rank 1 ID -> base duration in seconds (matched by name, so
+-- every rank counts). Others are learned: a rotation spell that leaves your
+-- debuff on the target is a DoT. Real durations are learned whenever the
+-- game lets us read the debuff.
+local SEED_DOTS = {
+	[348] = 15, [172] = 12, [980] = 24, [18265] = 30, -- Immolate, Corruption, Agony, Siphon Life
+	[772] = 9,                                        -- Rend
+	[589] = 18, [8921] = 9, [5570] = 12, [1978] = 15, -- SW: Pain, Moonfire, Insect Swarm, Serpent Sting
+}
+local DEFAULT_DURATION = 12
+local seedNames -- name -> base duration
+
+local function Seeds()
+	if not seedNames then
+		seedNames = {}
+		for id, dur in pairs(SEED_DOTS) do seedNames[ns.SpellName(id)] = dur end
+	end
+	return seedNames
+end
+
+local function IsDot(id)
+	if ns.IsItem(id) then return false end
+	local name = ns.SpellName(id)
+	return Seeds()[name] ~= nil or (ns.db.dots and ns.db.dots[name]) or false
+end
+Tracker.IsDot = IsDot
+
+local function Duration(name)
+	local learned = ns.db.dotDur and ns.db.dotDur[name]
+	return learned or Seeds()[name] or DEFAULT_DURATION
+end
+
+-- Look for your debuff on the target.
+-- Returns true/false (plus duration and expiry time when readable), or nil
+-- if the game hides debuff info from addons right now.
+local function MyDebuffOnTarget(name)
+	if not UnitExists("target") then return false end
+	for i = 1, 40 do
+		local auraName, dur, expires
+		if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, "HARMFUL|PLAYER")
+			if not ok then return nil end
+			if a then auraName, dur, expires = a.name, a.duration, a.expirationTime end
+		elseif UnitAura then
+			local ok, n, _, _, _, d, e = pcall(UnitAura, "target", i, "HARMFUL|PLAYER")
+			if not ok then return nil end
+			auraName, dur, expires = n, d, e
+		else
+			return nil
+		end
+		if auraName == nil then return false end
+		if not ns.Readable(auraName) then return nil end
+		if auraName == name then
+			local function num(v) return (ns.Readable(v) and type(v) == "number" and v > 0) and v or nil end
+			return true, num(dur), num(expires)
+		end
+	end
+	return false
+end
+
+-- Timer fallback: when each DoT was cast on which target.
+local dotCasts = {} -- [targetKey][name] = time cast
+
+local function TargetKey()
+	local g = UnitGUID("target")
+	return ns.Readable(g) and g or "target"
+end
+
+-- Tracker.ahead: seconds until the cast in progress lands. A DoT that runs
+-- out before then counts as already gone, so it's prompted in time.
+Tracker.ahead = 0
+
+local function TimerUp(name)
+	local t = dotCasts[TargetKey()]
+	t = t and t[name]
+	return t ~= nil and (GetTime() + Tracker.ahead - t) < Duration(name)
+end
+
+-- Skip this DoT step? Only with a live enemy targeted.
+local function DotUp(id)
+	if not id or not IsDot(id) then return false end
+	if not (UnitCanAttack("player", "target") and not UnitIsDead("target")) then return false end
+	local name = ns.SpellName(id)
+	local up, _, expires = MyDebuffOnTarget(name)
+	if up == true then
+		Tracker.auraMode = "read" -- we can see our debuffs: trust what we read
+		if expires and expires - GetTime() <= Tracker.ahead then return false end
+		return true
+	end
+	if up == false and Tracker.auraMode == "read" then return false end
+	-- Hidden, or we've never actually seen one of our debuffs (the list may
+	-- just come back empty): time it instead.
+	Tracker.auraMode = "timer"
+	return TimerUp(name)
+end
+
+-- After casting a rotation spell: start its timer, and check whether it left
+-- a debuff. If so, remember it as a DoT and how long it lasts (saved per account).
+local function LearnDot(id)
+	if ns.IsItem(id) then return end
+	local name = ns.SpellName(id)
+	local key = TargetKey()
+	if IsDot(id) then
+		dotCasts[key] = dotCasts[key] or {}
+		dotCasts[key][name] = GetTime()
+	end
+	if not C_Timer then return end
+	C_Timer.After(0.8, function()
+		if TargetKey() ~= key then return end
+		local up, dur = MyDebuffOnTarget(name)
+		if up then
+			ns.db.dots = ns.db.dots or {}
+			ns.db.dotDur = ns.db.dotDur or {}
+			if not IsDot(id) then
+				ns.db.dots[name] = true
+				dotCasts[key] = dotCasts[key] or {}
+				dotCasts[key][name] = GetTime() - 0.8
+			end
+			if dur then ns.db.dotDur[name] = dur end
+		end
+	end)
+end
+
+local function ClearDotTimers() wipe(dotCasts) end
+Tracker.ClearDotTimers = ClearDotTimers
+
+---------------------------------------------------------------------------
+-- Conditional steps: Revenge (after a block/dodge/parry), Overpower (after a
+-- dodge), Execute (under 20%), Shield Block (needs a shield and Defensive
+-- Stance), Charge (out of combat only). When the game says a step can't be
+-- used right now for any reason other than missing Rage/mana, it's skipped
+-- instead of stalling the rotation.
+---------------------------------------------------------------------------
+
+-- Spells that light up on their own; pressing one out of order isn't a mistake.
+local REACTIVE = { 6572, 7384, 5308, 20230, 14251, 19306 } -- Revenge, Overpower, Execute, Retaliation, Riposte, Counterattack
+local reactiveNames
+
+local function IsReactive(id)
+	if ns.IsItem(id) then return false end
+	if not reactiveNames then
+		reactiveNames = {}
+		for _, r in ipairs(REACTIVE) do reactiveNames[ns.SpellName(r)] = true end
+	end
+	return reactiveNames[ns.SpellName(id)] or false
+end
+Tracker.IsReactive = IsReactive
+
+-- True when the game says this spell can't be cast right now (proc not up,
+-- wrong stance, no shield, in combat for Charge), but not for lack of
+-- Rage/mana: those steps wait. Unknown or unreadable answers count as usable.
+local function NotNow(id)
+	if not id or ns.IsItem(id) then return false end
+	local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+	if not fn then return false end
+	-- By name: rotations store rank 1, and the game may only answer for the
+	-- rank you actually have.
+	local name = ns.SpellName(id)
+	if name:find("^spell:") then return false end
+	local ok, usable, noPower = pcall(fn, name)
+	if not ok or not ns.Readable(usable) then return false end
+	if usable then return false end
+	if noPower and ns.Readable(noPower) then return false end
+	return true
+end
+Tracker.NotNow = NotNow
+
+-- On a real cooldown (not just the global cooldown)? Skipped then, so a
+-- 1 min Bloodrage or a 2 min trinket doesn't hold up the next pull; it comes
+-- back on a later pass. A cooldown about to finish (under a second) waits.
+local GCD_MAX, WAIT_UNDER = 1.6, 1.0
+
+local function CooldownLeft(id)
+	local ok, start, duration
+	if ns.IsItem(id) then
+		local fn = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+		if not fn then return 0 end
+		ok, start, duration = pcall(fn, -id)
+	else
+		local name = ns.SpellName(id)
+		if name:find("^spell:") then return 0 end
+		if C_Spell and C_Spell.GetSpellCooldown then
+			local info
+			ok, info = pcall(C_Spell.GetSpellCooldown, name)
+			if ok and type(info) == "table" then start, duration = info.startTime, info.duration end
+		elseif GetSpellCooldown then
+			ok, start, duration = pcall(GetSpellCooldown, name)
+		end
+	end
+	if not ok or not (ns.Readable(start) and ns.Readable(duration)) then return 0 end
+	if type(start) ~= "number" or type(duration) ~= "number" then return 0 end
+	if start <= 0 or duration <= GCD_MAX then return 0 end -- ready, or only the GCD
+	return math.max(start + duration - GetTime(), 0)
+end
+
+local function OnCooldown(id)
+	if not id then return false end
+	return CooldownLeft(id) > WAIT_UNDER
+end
+Tracker.OnCooldown = OnCooldown
+
+-- Self buffs: skipped while you already have them (Battle Shout lasts two
+-- minutes, so it isn't re-cast every pull).
+local SELF_BUFFS = { 6673 } -- Battle Shout
+local buffNames
+
+local function BuffUp(id)
+	if not id or ns.IsItem(id) then return false end
+	if not buffNames then
+		buffNames = {}
+		for _, b in ipairs(SELF_BUFFS) do buffNames[ns.SpellName(b)] = true end
+	end
+	local name = ns.SpellName(id)
+	if not buffNames[name] then return false end
+	for i = 1, 40 do
+		local auraName
+		if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+			if not ok or not a then return false end
+			auraName = a.name
+		elseif UnitAura then
+			local ok, n = pcall(UnitAura, "player", i, "HELPFUL")
+			if not ok or n == nil then return false end
+			auraName = n
+		else
+			return false
+		end
+		if not ns.Readable(auraName) then return false end
+		if auraName == name then return true end
+	end
+	return false
+end
+Tracker.BuffUp = BuffUp
+
+-- Move past steps to skip (not learned, a DoT that's still ticking, or a
+-- proc/stance step that can't be used right now); wrap to the loop start at
+-- the end. Returns "looped" when it wrapped.
+local function Settle()
+	local seq, unknown = Tracker.seq, Tracker.unknown
+	local function skip(i)
+		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or OnCooldown(seq[i])
+	end
+	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
+	if Tracker.step <= #seq then return end
+	if Tracker.loopFrom then
+		Tracker.step = Tracker.loopFrom
+		while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
+		if Tracker.step > #seq then
+			-- Everything is ticking: wait on the first usable repeating step
+			-- (one the game allows right now if there is one).
+			local first
+			for i = Tracker.loopFrom, #seq do
+				if not unknown[i] then
+					first = first or i
+					if not NotNow(seq[i]) and not OnCooldown(seq[i]) then first = i; break end
+				end
+			end
+			Tracker.step = first or (#seq + 1)
+			if Tracker.step > #seq then Tracker.finished = true; return end
+		end
+		return "looped"
+	end
+	Tracker.finished = true
+end
+
+local function UpdateStatus(extra)
+	local profile, name = ns.Profiles.Active()
+	if not profile then return end
+	title:SetText(name)
+	local n = #Tracker.seq
+	if extra then
+		status:SetText(extra)
+	elseif Tracker.finished then
+		status:SetText("|cff40ff40done|r")
+	else
+		status:SetText(string.format("%d / %d", math.min(Tracker.step, n), n))
+	end
+end
+
+local function Render(flashWrong)
+	if not hud or #Tracker.seq == 0 then return end
+	chain:SetStates(Tracker.finished and (#Tracker.seq + 1) or Tracker.step, flashWrong)
+	UpdateStatus()
+	Tracker.UpdateGlow()
+end
+
+-- Following your casts? Yes while the tracker is shown, and also while it's
+-- hidden if the action bar glow is on (glow-only mode).
+function Tracker.Tracking()
+	local glowOnly = ns.db.hud.glowOnly and ns.db.hud.glowBars ~= false
+	return (ns.db.hud.shown or glowOnly) and #Tracker.seq > 0 and true or false
+end
+
+function Tracker.UpdateVisibility()
+	if not hud then return end
+	local want = ns.db.hud.shown and #Tracker.seq > 0
+	if want and ns.db.hud.combatOnly and not (InCombatLockdown() or UnitAffectingCombat("player")) then
+		want = false
+	end
+	hud:SetShown(want and true or false)
+	Tracker.UpdateGlow()
+end
+
+-- Rebuild from the active profile (after switching or editing it, opening or
+-- closing the window, or bags/spells changing). keep = try to stay on the same
+-- step if it's still the same rotation.
+function Tracker.Refresh(keep)
+	if not hud then CreateHUD() end
+	local profile, name = ns.Profiles.Active()
+	-- Only hold your place mid-fight (or when progress carries between
+	-- fights). Out of combat a changed rotation starts at step 1, so a newly
+	-- learned spell shows as the next cast, not as an already-done step.
+	if keep then
+		local carry = profile and not profile.resetOnCombatEnd
+		keep = carry or InCombatLockdown() or UnitAffectingCombat("player")
+	end
+	local orig = keep and name == Tracker.lastActive and not Tracker.finished and Tracker.map[Tracker.step]
+	Tracker.lastActive = name
+	BuildView(profile)
+	Tracker.step, Tracker.finished = 1, false
+	if orig then
+		Tracker.step = #Tracker.seq + 1
+		for i = 1, #Tracker.seq do
+			if Tracker.map[i] >= orig then Tracker.step = i; break end
+		end
+	end
+	Settle()
+	if #Tracker.seq > 0 then
+		local loops = Tracker.loopFrom ~= nil
+		local w = chain:SetSpells(Tracker.seq, PAD, -26, Tracker.loopFrom, Tracker.unknown)
+		for _, n in ipairs(chain.nodes) do n.hint = profile.notes end
+		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), 160), 26 + ICON * 1.25 + 34)
+		Render()
+	end
+	ApplyLock()
+	Tracker.UpdateVisibility()
+end
+
+function Tracker.Reset()
+	Tracker.step, Tracker.finished = 1, false
+	Settle()
+	Render()
+end
+
+function Tracker.Toggle()
+	if not hud then CreateHUD() end
+	local profile = ns.Profiles.Active()
+	if not ns.db.hud.shown and (not profile or #profile.spells == 0) then
+		ns.Print("No active profile with spells. Open /rb and click Profiles to make one.")
+		return
+	end
+	ns.db.hud.shown = not ns.db.hud.shown
+	ns.db.hud.glowOnly = not ns.db.hud.shown -- hidden on purpose (glow may stay on)
+	Tracker.Refresh()
+	local glow = ns.db.hud.glowBars ~= false
+	ns.Print("Sequence tracker", ns.db.hud.shown and "shown" or (glow and "hidden (action bar glow stays on in combat)" or "hidden"))
+	if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
+end
+
+---------------------------------------------------------------------------
+-- Action bar glow: outline the button(s) holding the spell the tracker is
+-- waiting for. Uses our own overlay frames; never touches the secure buttons'
+-- scripts or attributes, so it's safe in combat.
+---------------------------------------------------------------------------
+
+local BUTTON_SETS = {
+	{ "ActionButton", 12 }, { "MultiBarBottomLeftButton", 12 }, { "MultiBarBottomRightButton", 12 },
+	{ "MultiBarRightButton", 12 }, { "MultiBarLeftButton", 12 }, { "MultiBar5Button", 12 },
+	{ "MultiBar6Button", 12 }, { "MultiBar7Button", 12 },
+	{ "BT4Button", 180 }, { "DominosActionButton", 180 },
+}
+local buttons -- cached list of action buttons that exist
+local glows = {} -- button -> overlay frame
+Tracker._glows = glows -- for tests
+
+local function CollectButtons()
+	buttons = {}
+	for _, set in ipairs(BUTTON_SETS) do
+		for i = 1, set[2] do
+			local b = _G[set[1] .. i]
+			if b then buttons[#buttons + 1] = b end
+		end
+	end
+	for bar = 1, 15 do -- ElvUI
+		for i = 1, 12 do
+			local b = _G["ElvUI_Bar" .. bar .. "Button" .. i]
+			if b then buttons[#buttons + 1] = b end
+		end
+	end
+end
+
+local function ButtonSpell(b)
+	local slot = b._state_action or b.action
+	if not slot and b.GetAttribute then
+		local ok, a = pcall(b.GetAttribute, b, "action")
+		if ok then slot = a end
+	end
+	if type(slot) ~= "number" or not GetActionInfo then return end
+	local ok, kind, id = pcall(GetActionInfo, slot)
+	if not ok or not ns.Readable(kind) or not ns.Readable(id) then return end
+	if kind == "spell" then return id end
+	if kind == "item" then return -id end -- matches item steps (-itemID)
+	if kind == "macro" and GetMacroSpell then
+		local ok2, sid = pcall(GetMacroSpell, id)
+		if ok2 and ns.Readable(sid) then return sid end
+	end
+end
+
+local function GetGlow(b)
+	local g = glows[b]
+	if g then return g end
+	g = CreateFrame("Frame", nil, b)
+	g:SetAllPoints(b)
+	g:SetFrameLevel(b:GetFrameLevel() + 5)
+	local t = g:CreateTexture(nil, "OVERLAY")
+	t:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+	t:SetBlendMode("ADD")
+	t:SetVertexColor(1, 0.82, 0)
+	t:SetPoint("CENTER")
+	local w = b:GetWidth()
+	t:SetSize(w * 1.8, w * 1.8)
+	g.anim = g:CreateAnimationGroup()
+	g.anim:SetLooping("BOUNCE")
+	local a = g.anim:CreateAnimation("Alpha")
+	a:SetFromAlpha(1)
+	a:SetToAlpha(0.35)
+	a:SetDuration(0.5)
+	g:Hide()
+	glows[b] = g
+	return g
+end
+
+function Tracker.UpdateGlow()
+	local want
+	local inCombat = InCombatLockdown() or UnitAffectingCombat("player")
+	if inCombat and hud and Tracker.Tracking() and ns.db.hud.glowBars ~= false and not Tracker.finished then
+		want = Tracker.seq[Tracker.step]
+	end
+	if not buttons or #buttons == 0 then CollectButtons() end
+	for _, b in ipairs(buttons) do
+		local sid = want and ButtonSpell(b)
+		if sid and ns.SameSpell(want, sid) then
+			local g = GetGlow(b)
+			if not g:IsShown() then g:Show(); g.anim:Play() end
+		elseif glows[b] and glows[b]:IsShown() then
+			glows[b].anim:Stop()
+			glows[b]:Hide()
+		end
+	end
+end
+
+local flashToken = 0
+-- Casts with a cast time move the tracker on when they START, so it's never
+-- a step behind while you're casting; an interrupted or failed cast puts it
+-- back. Instants (and anything whose start we didn't see) move on when they
+-- land.
+local pending = {} -- castGUID -> { step, finished, want } saved at cast start
+
+local function Flash()
+	flashToken = flashToken + 1
+	local token = flashToken
+	Render(true)
+	C_Timer.After(0.35, function() if token == flashToken then Render() end end)
+end
+
+-- Seconds until the cast in progress finishes (0 if unknown).
+local function CastRemaining()
+	if not UnitCastingInfo then return 0 end
+	local ok, _, _, _, _, endMS = pcall(UnitCastingInfo, "player")
+	if ok and ns.Readable(endMS) and type(endMS) == "number" then
+		return math.max(endMS / 1000 - GetTime(), 0)
+	end
+	return 0
+end
+
+local function Advance()
+	Tracker.lastAdvance = GetTime()
+	Tracker.step = Tracker.step + 1
+	-- "repeat!" only when it really goes back to the start, not on every
+	-- filler cast while the DoTs are still ticking.
+	if Settle() == "looped" and Tracker.step == Tracker.loopFrom then
+		UpdateStatus("|cff40ff40repeat!|r")
+		C_Timer.After(0.8, function() Render() end)
+		chain:SetStates(Tracker.step)
+		Tracker.UpdateGlow()
+		return
+	end
+	Render()
+end
+
+local function InRotation(spellID)
+	for _, id in ipairs(Tracker.seq) do
+		if ns.SameSpell(id, spellID) then return true end
+	end
+	return false
+end
+
+-- A cast with a cast time began.
+local function OnCastStart(spellID, guid)
+	-- Keep counting while hidden by "Only in combat": the cast that starts the
+	-- fight lands before combat begins (and before the tracker appears).
+	if not (hud and Tracker.Tracking()) or Tracker.finished or #Tracker.seq == 0 then return end
+	local want = Tracker.seq[Tracker.step]
+	if ns.SameSpell(want, spellID) then
+		pending[guid] = { step = Tracker.step, finished = Tracker.finished, want = want }
+		Tracker.ahead = CastRemaining()
+		Advance()
+		Tracker.ahead = 0
+	elseif InRotation(spellID) and not IsReactive(spellID) then
+		pending[guid] = {} -- flashed now; don't flash again when it lands
+		Flash()
+	end
+end
+
+-- A cast went off (instant, or a cast-time spell landing).
+local function OnCast(spellID, guid)
+	-- The editor's "record" mode gets every cast.
+	if ns.ProfilesUI and ns.ProfilesUI.OnCast then ns.ProfilesUI.OnCast(spellID) end
+
+	local p = guid and pending[guid]
+	if p then -- already handled when the cast started
+		pending[guid] = nil
+		if p.want then LearnDot(p.want) end -- DoT timers start when it lands
+		return
+	end
+
+	if not (hud and Tracker.Tracking()) or Tracker.finished or #Tracker.seq == 0 then return end
+	local want = Tracker.seq[Tracker.step]
+	if ns.SameSpell(want, spellID) then
+		LearnDot(want)
+		Advance()
+	elseif InRotation(spellID) and not IsReactive(spellID) then
+		-- Only flag spells that are part of this rotation; ignore unrelated
+		-- casts like buffs, food or mounts. Procs (Revenge, Overpower) are
+		-- meant to be pressed whenever they light up, so they never flash.
+		Flash()
+	end
+end
+
+-- The cast was interrupted or failed: undo the early move.
+local function OnCastStopped(guid)
+	local p = guid and pending[guid]
+	if not p then return end
+	pending[guid] = nil
+	if p.step then
+		Tracker.step, Tracker.finished = p.step, p.finished
+		Render()
+	end
+end
+
+local events = CreateFrame("Frame")
+events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if not ns.Readable(spellID) then
+			if hud and hud:IsShown() and spellID ~= nil then UpdateStatus("|cffff8040casts hidden here|r") end
+			return
+		end
+		OnCast(spellID, ns.Readable(castGUID) and castGUID or nil)
+	elseif event == "UNIT_SPELLCAST_START" then
+		if ns.Readable(spellID) and ns.Readable(castGUID) and castGUID then OnCastStart(spellID, castGUID) end
+	elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+		if ns.Readable(castGUID) then OnCastStopped(castGUID) end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		-- Progress from the opening cast counts; a stray cast long before the
+		-- pull (testing a spell, a missed target) doesn't.
+		local profile = ns.Profiles.Active()
+		if profile and profile.resetOnCombatEnd and Tracker.step > 1 and not Tracker.finished
+			and (GetTime() - (Tracker.lastAdvance or 0)) > 5 then
+			Tracker.Reset()
+		end
+		Tracker.UpdateVisibility()
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		ClearDotTimers() -- fight over: the next pull starts with no DoTs up
+		local profile = ns.Profiles.Active()
+		if profile and profile.resetOnCombatEnd then Tracker.Reset() end
+		Tracker.UpdateVisibility()
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" then
+		buttons = nil -- bar addons create their buttons late
+		Tracker.Refresh()
+	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
+		or event == "SPELL_UPDATE_COOLDOWN" then
+		-- Waiting on a DoT that's already on this target, a buff you already
+		-- have, a proc that just faded, or a step on cooldown? Move on.
+		local cur = Tracker.seq[Tracker.step]
+		if not Tracker.finished and #Tracker.seq > 0
+			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur)) then
+			Settle()
+			Render()
+		end
+	elseif event == "ACTIONBAR_SLOT_CHANGED" or event == "ACTIONBAR_PAGE_CHANGED"
+		or event == "UPDATE_BONUS_ACTIONBAR" then
+		Tracker.UpdateGlow()
+	elseif event == "SPELLS_CHANGED" or event == "CHARACTER_POINTS_CHANGED" then
+		-- A talent or new spell may make a different rotation usable. Only
+		-- rebuild if the selected rotation actually changes.
+		ns.knownByName, ns.knownIdByName = nil, nil
+		local had, name = Tracker.lastActive, ns.Profiles.ActiveName()
+		Tracker.Refresh(true) -- newly learned steps appear
+		if had and name and name ~= had then ns.Print("Switched rotation profile to", name) end
+	elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+		-- Items in rotations come and go (last grenade thrown, trinket swapped).
+		local had, profile, name = Tracker.lastActive, ns.Profiles.Active()
+		local hasItems = false
+		for _, id in ipairs(profile and profile.spells or {}) do
+			if ns.IsItem(id) then hasItems = true; break end
+		end
+		if hasItems or name ~= had then
+			Tracker.Refresh(true)
+			if had and name and name ~= had then ns.Print("Switched rotation profile to", name) end
+		end
+	elseif event == "PLAYER_LEVEL_UP" then
+		-- With auto-switch on, a new level may select a different profile.
+		local before = ns.Profiles.ActiveName()
+		C_Timer.After(1.5, function()
+			Tracker.Refresh()
+			local now = ns.Profiles.ActiveName()
+			if now and now ~= before then ns.Print("Switched rotation profile to", now) end
+		end)
+	end
+end)
+
+function Tracker.Init()
+	events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
+		pcall(events.RegisterUnitEvent, events, e, "player")
+	end
+	events:RegisterEvent("PLAYER_REGEN_DISABLED")
+	events:RegisterEvent("PLAYER_REGEN_ENABLED")
+	events:RegisterEvent("PLAYER_ENTERING_WORLD")
+	events:RegisterEvent("PLAYER_LEVEL_UP")
+	pcall(events.RegisterEvent, events, "PLAYER_TARGET_CHANGED")
+	pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "target", "player")
+	pcall(events.RegisterEvent, events, "SPELL_UPDATE_USABLE")
+	pcall(events.RegisterEvent, events, "SPELL_UPDATE_COOLDOWN")
+	pcall(events.RegisterEvent, events, "PLAYER_SPECIALIZATION_CHANGED")
+	pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
+	pcall(events.RegisterEvent, events, "CHARACTER_POINTS_CHANGED")
+	for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
+		"BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
+		pcall(events.RegisterEvent, events, e)
+	end
+end
+
+-- Key binding entry points (see Bindings.xml)
+function RotationBuilder_ToggleHUD() Tracker.Toggle() end
+function RotationBuilder_ResetSequence() Tracker.Reset() end

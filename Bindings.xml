@@ -1,0 +1,8 @@
+<Bindings>
+	<Binding name="ROTATIONBUILDER_TOGGLEHUD" header="ROTATIONBUILDER" category="ADDONS">
+		RotationBuilder_ToggleHUD()
+	</Binding>
+	<Binding name="ROTATIONBUILDER_RESET" category="ADDONS">
+		RotationBuilder_ResetSequence()
+	</Binding>
+</Bindings>

@@ -1,0 +1,546 @@
+local dir = arg[1]
+local now, power, level, ilvl = 100, 0, 15, 20
+local dmg, sid = 0, 0
+local known = {772, 78, 1464, 6343}
+function GetTime() return now end
+function time() return 1764460000 end
+function date(f, t) return os.date(f, t) end
+function UnitFullName() return "Tester", "Realm" end
+function UnitName() return "Tester" end
+function GetRealmName() return "Realm" end
+function UnitClass() return "Warrior", "WARRIOR" end
+function UnitLevel() return level end
+function UnitGUID() return "P1" end
+function UnitPowerType() return 1, "RAGE" end
+function UnitPower() return power end
+function UnitPowerMax() return 100 end
+function InCombatLockdown() return false end
+function UnitAffectingCombat() return false end
+mockTarget, mockAuras = false, {}
+function UnitExists(u) return u == "target" and mockTarget end
+function UnitCanAttack() return mockTarget end
+function UnitIsDead() return false end
+function UnitGUID(u) return u == "target" and mockTarget and "mob1" or "me" end
+function UnitAura(u, i) return mockAuras[i] end
+function GetAverageItemLevel() return ilvl + 1, ilvl end
+function UnitAttackPower() return 100, 20, 0 end
+function GetCritChance() return 7.25 end
+function GetHaste() return 3 end
+function UnitStat(_, i) return 50 + i end
+function UnitAttackSpeed() return 3.6 end
+RAGE = "Rage"
+Enum = { DamageMeterType = { DamageDone = 0, DamageTaken = 7 }, DamageMeterSessionType = { Current = 1 },
+	SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } }
+C_SpellBook = {
+	GetNumSpellBookSkillLines = function() return 2 end,
+	GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #known } end,
+	GetSpellBookItemInfo = function(slot) return { spellID = known[slot], itemType = 1 } end,
+}
+C_DamageMeter = {
+	IsDamageMeterAvailable = function() return true end,
+	GetAvailableCombatSessions = function() return { { sessionID = sid } } end,
+	GetCombatSessionFromID = function(id, t)
+		return { combatSources = { { isLocalPlayer = true, sourceGUID = "P1", totalAmount = (t == 0 and dmg or 10) } } }
+	end,
+}
+local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] = "Thunder Clap", [100] = "Charge", [999] = "Mount",
+	[6673] = "Battle Shout", [2687] = "Bloodrage", [12294] = "Mortal Strike", [1680] = "Whirlwind", -- 23881 left unknown on purpose
+	[686] = "Shadow Bolt", [348] = "Immolate", [172] = "Corruption", [980] = "Bane of Agony", [5019] = "Shoot",
+	[18265] = "Siphon Life", [1316697] = "Wrack", [1293817] = "Conflagrate", [412758] = "Incinerate",
+	[7384] = "Overpower", [5308] = "Execute", [7386] = "Sunder Armor", [6572] = "Revenge", [2565] = "Shield Block",
+	[12809] = "Concussion Blow", [23922] = "Shield Slam" }
+local mockSpec = "Arms"
+function IsShiftKeyDown() return false end
+C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
+C_SpecializationInfo = { GetSpecialization = function() return 1 end, GetSpecializationInfo = function() return 71, "Arms" end }
+local timers = {}
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local function runTimers() local t = timers; timers = {}; for _, fn in ipairs(t) do fn() end end
+UISpecialFrames, SlashCmdList = {}, {}
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+tinsert = table.insert
+GameTooltip = setmetatable({}, { __index = function() return function() end end })
+function GameTooltip_Hide() end
+ChatFontNormal = {}
+local function clean(s) return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function print(...)
+	local t = {}
+	for i = 1, select('#', ...) do t[#t + 1] = tostring(select(i, ...)) end
+	io.write(clean(table.concat(t, " ")), "\n")
+end
+
+-- permissive widget mock
+local Widget = {}
+local function newWidget(kind)
+	return setmetatable({ kind = kind, shown = true, ev = {}, scripts = {}, _text = "", w = 440, h = 10 }, Widget)
+end
+Widget.__index = function(t, k)
+	local v = rawget(Widget, k)
+	if v then return v end
+	if k == "TitleText" or k == "Text" or k == "text" or k == "action" or k:sub(1, 1) == "_" then return nil end
+	if k:match("^Create") then return function() return newWidget(k) end end
+	return function() end
+end
+function Widget:RegisterEvent(e) if e:find("COMBAT_LOG") then error("FORBIDDEN") end self.ev[e] = true end
+Widget.RegisterUnitEvent = Widget.RegisterEvent
+function Widget:UnregisterEvent(e) self.ev[e] = nil end
+function Widget:SetScript(n, fn) self.scripts[n] = fn end
+function Widget:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function Widget:Hide() self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
+function Widget:SetShown(v) if v then self:Show() else self:Hide() end end
+function Widget:IsShown() return self.shown end
+function Widget:IsVisible() return self.shown end
+function Widget:SetText(t) self._text = t end
+function Widget:GetText() return self._text end
+function Widget:SetChecked(v) self.checked = v end
+function Widget:GetChecked() return self.checked end
+function Widget:GetWidth() return self.w end
+function Widget:SetSize(w, h) self.w = w; self.h = h end
+function Widget:GetFrameLevel() return 1 end
+function Widget:GetFontString() return newWidget("fs") end
+function Widget:GetPoint() return "CENTER", nil, "CENTER", 0, -180 end
+local frames = {}
+function CreateFrame(kind, name)
+	local w = newWidget(kind)
+	frames[#frames + 1] = w
+	if name then _G[name] = w end
+	return w
+end
+UIParent = newWidget("UIParent")
+local function fire(e, ...)
+	for _, f in ipairs(frames) do
+		if f.ev[e] and f.scripts.OnEvent then f.scripts.OnEvent(f, e, ...) end
+	end
+end
+
+local ns = {}
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "ProfilesUI.lua", "UI.lua" }) do
+	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
+end
+fire("ADDON_LOADED", "RotationBuilder")
+fire("PLAYER_ENTERING_WORLD")
+print("== level 15 snapshot:", #ns.db.known["Tester-Realm"][15])
+
+-- level up: learn Charge
+level = 16
+known[#known + 1] = 100
+fire("PLAYER_LEVEL_UP")
+runTimers()
+assert(ns.Profiles.IsNewSpell(100), "Charge should be NEW")
+
+-- pulls with damage + gear
+local function pull(label, seq, total)
+	SlashCmdList.ROTATIONBUILDER("label " .. label)
+	now = 100
+	fire("PLAYER_REGEN_DISABLED")
+	for i, id in ipairs(seq) do now = 100 + i * 1.6; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+	now = now + 2
+	sid = sid + 1
+	dmg = total
+	fire("PLAYER_REGEN_ENABLED")
+	runTimers()
+end
+ns.db.settings.announce = false
+for i = 1, 3 do pull("rend-first", { 772, 1464, 78, 1464, 1464 }, 250 + i) end
+ilvl = 30 -- new gear
+for i = 1, 3 do pull("slam-spam", { 1464, 1464, 78, 1464, 1464 }, 200 + i) end
+
+local seq, label, dps, n, older = ns.BestSequence(16, 12)
+print("== best seq:", label, string.format("%.1f", dps), n, older, table.concat(seq, ","))
+assert(label == "slam-spam", "should prefer current-gear pulls")
+
+print("== compare report")
+for _, l in ipairs(ns.CompareReport(16)) do print(l) end
+print("== last pull")
+for _, l in ipairs(ns.LastPullReport()) do print(l) end
+
+-- open editor, create profiles
+SlashCmdList.ROTATIONBUILDER("profiles")
+local function B(tag) print("BANNER[" .. tag .. "]", ns.ProfilesUI.BannerText()) end
+B("no profiles")
+assert(ns.ProfilesUI.BannerText():find("Step 1"), "should start at step 1")
+local g = ns.Profiles.Create("Guided")
+ns.ProfilesUI.Refresh(); B("empty profile")
+assert(ns.ProfilesUI.BannerText():find("Step 2") and ns.ProfilesUI.BannerText():find("Statistical pick"), "step 2 / stat pick")
+for _, id in ipairs({ 772, 1464 }) do table.insert(ns.Profiles.Get(g).spells, id) end
+ns.ProfilesUI.Refresh(); B("has spells")
+assert(ns.ProfilesUI.BannerText():find("Step 3"), "step 3 next")
+ns.Profiles.SetActive(g); ns.ProfilesUI.Refresh(); B("active")
+assert(ns.ProfilesUI.BannerText():find("Step 4"), "step 4 next")
+ns.Tracker.Toggle(); B("tracker on")
+assert(ns.ProfilesUI.BannerText():find("Ready"), "ready")
+ns.Tracker.Toggle()
+ns.Profiles.Delete(g)
+-- tab switching
+ns.UI.SelectTab(1); ns.UI.SelectTab(3); ns.UI.ShowCompare("all"); ns.UI.SelectTab(2)
+local a =ns.Profiles.Create("Lvl 10 rotation", { 772, 78 })
+ns.Profiles.Get(a).minLevel = 10
+local b = ns.Profiles.Create("Lvl 16 rotation", { 772, 1464, 1464 })
+ns.Profiles.SetActive(a)
+ns.ProfilesUI.Refresh()
+print("== active (manual):", ns.Profiles.ActiveName())
+SlashCmdList.ROTATIONBUILDER("auto")
+assert(ns.Profiles.ActiveName() == "Lvl 16 rotation", "auto should pick lvl 16")
+level = 12
+assert(ns.Profiles.ActiveName() == "Lvl 10 rotation", "auto should pick lvl 10 at level 12")
+level = 16
+
+-- HUD tracking
+SlashCmdList.ROTATIONBUILDER("hud")
+assert(RotationBuilderHUD:IsShown(), "HUD should show")
+local T = ns.Tracker
+local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+cast(772); assert(T.step == 2, "step 2 after Rend")
+cast(999); assert(T.step == 2, "unrelated cast ignored")
+cast(78); assert(T.step == 2, "wrong rotation spell doesn't advance")
+cast(1464); cast(1464); assert(T.step == 1, "looped back to 1, got " .. T.step)
+ns.Profiles.Get(b).loop = false; T.Refresh()
+cast(772); cast(1464); cast(1464); assert(T.finished, "should be finished")
+fire("PLAYER_REGEN_ENABLED"); assert(T.step == 1 and not T.finished, "reset on combat end")
+
+-- combat-only visibility
+ns.db.hud.combatOnly = true
+T.UpdateVisibility()
+assert(not RotationBuilderHUD:IsShown(), "hidden out of combat when combat-only")
+-- opener cast while hidden counts; a stray cast long before the pull doesn't
+now = 500; cast(772); assert(T.step == 2, "opener counted while hidden")
+now = 501; fire("PLAYER_REGEN_DISABLED"); assert(T.step == 2, "kept opener progress")
+fire("PLAYER_REGEN_ENABLED"); assert(T.step == 1)
+now = 600; cast(772); now = 620; fire("PLAYER_REGEN_DISABLED"); assert(T.step == 1, "stale cast reset")
+fire("PLAYER_REGEN_ENABLED")
+print("  combat-only opener ok")
+-- action bar glow follows the current step
+ns.db.hud.combatOnly = false; T.UpdateVisibility(); T.Reset()
+ActionButton1 = CreateFrame("Button"); ActionButton1.action = 1
+ActionButton2 = CreateFrame("Button"); ActionButton2.action = 2
+local slots = { [1] = { "spell", 772 }, [2] = { "macro", 7 } }
+function GetActionInfo(s) local v = slots[s]; if v then return v[1], v[2] end end
+function GetMacroSpell(m) return m == 7 and 1464 or nil end
+fire("PLAYER_ENTERING_WORLD")
+local function glowing(b) local g = T._glows[b]; return g and g:IsShown() end
+T.UpdateGlow(); assert(not glowing(ActionButton1), "no glow out of combat")
+UnitAffectingCombat = function() return true end; fire("PLAYER_REGEN_DISABLED")
+assert(T.step == 1 and glowing(ActionButton1) and not glowing(ActionButton2), "glow on step-1 button")
+cast(772); assert(not glowing(ActionButton1) and glowing(ActionButton2), "glow moves to macro button")
+ns.db.hud.glowBars = false; T.UpdateGlow(); assert(not glowing(ActionButton2), "glow off")
+ns.db.hud.glowBars = nil; T.Reset(); assert(glowing(ActionButton1))
+UnitAffectingCombat = function() return false end; fire("PLAYER_REGEN_ENABLED")
+assert(not glowing(ActionButton1), "glow off after combat")
+print("  action bar glow ok")
+-- glow-only: tracker hidden, glow still follows the rotation in combat
+T.Toggle() -- user hides the tracker (glow stays)
+assert(not RotationBuilderHUD:IsShown(), "HUD hidden")
+UnitAffectingCombat = function() return true end; fire("PLAYER_REGEN_DISABLED")
+assert(glowing(ActionButton1), "glow-only: step 1 glows with HUD hidden")
+cast(772); assert(T.step == 2 and glowing(ActionButton2), "glow-only: follows casts")
+ns.db.hud.glowBars = false; T.UpdateGlow(); assert(not glowing(ActionButton2), "both off: nothing")
+cast(1464); assert(T.step == 2, "both off: not tracking")
+ns.db.hud.glowBars = nil; T.Toggle() -- show it again
+UnitAffectingCombat = function() return false end; fire("PLAYER_REGEN_ENABLED"); T.Refresh()
+print("  glow-only mode ok")
+
+-- secret cast doesn't advance or error
+issecretvalue = function(v) return v == "SECRET" end
+ns.db.hud.combatOnly = false; T.UpdateVisibility()
+cast("SECRET"); assert(T.step == 1)
+issecretvalue = nil
+
+-- back to the report view
+SlashCmdList.ROTATIONBUILDER("status")
+
+------------------------------------------------------------------ presets
+print("== presets")
+for _, n in ipairs(ns.Profiles.List()) do ns.Profiles.Delete(n) end
+ns.Profiles.SetAuto(false)
+ns.UI.SelectTab(2)
+print("BANNER[empty list]", ns.ProfilesUI.BannerText())
+assert(ns.ProfilesUI.BannerText():find("Add suggested"), "step 1 suggests presets")
+local added, skipped, missing = ns.Presets.Install()
+print("added", added, "skipped", skipped, "missing ids", table.concat(missing, ","))
+assert(added == 11 and #missing == 1, "11 presets, Bloodthirst x2 unknown in mock")
+for _, def in ipairs(ns.Presets.WARRIOR) do
+	assert(def.spells[1] ~= 6673, def.name .. ": no opener starts with Battle Shout (no Rage at the pull)")
+end
+ns.Profiles.SetAuto(true)
+level = 16
+print("auto at 16 (Arms):", ns.Profiles.ActiveName())
+assert(ns.Profiles.ActiveName() == "Charge, Bloodrage, Rend")
+level = 45
+print("auto at 45 (Arms):", ns.Profiles.ActiveName())
+assert(ns.Profiles.ActiveName() == "Arms: Mortal Strike", "spec-specific at 45")
+C_SpecializationInfo.GetSpecializationInfo = function() return 73, "Protection" end
+level = 17
+print("auto at 17 (Protection):", ns.Profiles.ActiveName())
+assert(ns.Profiles.ActiveName() == "Prot: Shield Block", "prot preset at 17")
+C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms" end
+level = 16
+local a2, s2 = ns.Presets.Install()
+assert(a2 == 0 and s2 == 11, "re-install skips existing")
+
+-- an unedited copy of the old version (Battle Shout first) gets the new order
+local cbr = ns.Profiles.Get("Charge, Bloodrage, Rend")
+wipe(cbr.spells); for _, id in ipairs({ 6673, 100, 2687, 772, 78 }) do cbr.spells[#cbr.spells + 1] = id end
+assert(ns.Presets.Upgrade() >= 1 and cbr.spells[1] == 100 and cbr.loopFrom == 3, "old preset upgraded")
+-- an edited copy is left alone
+local mr = ns.Profiles.Get("Arms: Mortal Strike")
+wipe(mr.spells); for _, id in ipairs({ 6673, 12294 }) do mr.spells[#mr.spells + 1] = id end
+ns.Presets.Upgrade()
+assert(mr.spells[1] == 6673 and #mr.spells == 2, "edited preset untouched")
+
+-- opener plays once, then the repeating part loops.
+-- Charge, Bloodrage | Rend, Battle Shout, Execute, Overpower, Heroic Strike
+ns.db.hud.shown = false
+ns.Tracker.Toggle()
+local T = ns.Tracker
+local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+for _, id in ipairs({ 100, 2687, 772 }) do cast(id) end
+assert(T.step == 4, "after opener + Rend at Battle Shout, got " .. T.step)
+cast(6673); assert(T.step == 5, "no usability API: Execute shown, got " .. T.step)
+cast(5308); cast(7384); cast(78)
+assert(T.step == 3, "HS loops back to step 3 (repeat part), got " .. T.step)
+
+-- the game's "can't use that now" skips procs/stance steps; lacking Rage waits
+local usable = { Execute = false, Overpower = false }
+local noRage = {}
+C_Spell.IsSpellUsable = function(name)
+	if usable[name] == nil then return not noRage[name], noRage[name] or false end
+	return usable[name], false
+end
+local playerBuffs = {}
+local targetAura = UnitAura
+UnitAura = function(u, i, f) if u == "player" then return playerBuffs[i] end return targetAura(u, i, f) end
+cast(772); assert(T.step == 4, "Battle Shout is down: shown, got " .. T.step)
+cast(6673); assert(T.step == 7, "Execute/Overpower not usable: skipped to HS, got " .. T.step)
+noRage["Heroic Strike"] = true
+fire("SPELL_UPDATE_USABLE"); assert(T.step == 7, "out of Rage: waits on HS, got " .. T.step)
+noRage["Heroic Strike"] = nil
+cast(7384); assert(T.step == 7, "proc pressed out of order doesn't move the tracker")
+cast(78); assert(T.step == 3, "loop back to Rend, got " .. T.step)
+playerBuffs[1] = "Battle Shout"
+usable.Execute = true
+cast(772); assert(T.step == 5, "Battle Shout up: skipped to Execute (now usable), got " .. T.step)
+usable.Execute = false
+fire("SPELL_UPDATE_USABLE"); assert(T.step == 7, "Execute faded: moves on to HS, got " .. T.step)
+C_Spell.IsSpellUsable, UnitAura = nil, targetAura
+fire("PLAYER_REGEN_ENABLED"); assert(T.step == 1, "combat end restarts opener")
+
+-- Bloodrage (1 min cooldown) still cooling down on the next pull: skipped
+local cds = {}
+C_Spell.GetSpellCooldown = function(name)
+	local c = cds[name]
+	return c and { startTime = c[1], duration = c[2], isEnabled = true } or { startTime = 0, duration = 0, isEnabled = true }
+end
+cds["Bloodrage"] = { now - 20, 60 }
+cast(100); assert(T.step == 3, "Bloodrage on cooldown: skipped to Rend, got " .. T.step)
+-- the global cooldown alone doesn't count
+fire("PLAYER_REGEN_ENABLED")
+cds["Bloodrage"] = { now, 1.5 }
+cast(100); assert(T.step == 2, "GCD only: Bloodrage still shown, got " .. T.step)
+-- almost ready (under a second): wait for it
+cds["Bloodrage"] = { now - 59.5, 60 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 2, "nearly ready: waits, got " .. T.step)
+-- goes on cooldown while waiting on it (e.g. pressed off-tracker): move on
+cds["Bloodrage"] = { now, 60 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 3, "cooldown started: moves on, got " .. T.step)
+C_Spell.GetSpellCooldown = nil
+fire("PLAYER_REGEN_ENABLED")
+ns.Tracker.Toggle()
+
+
+------------------------------------------------------------------ statistics
+print("== statistical pick")
+level = 20
+-- 8 fights: opener Charge, Rend; then a mix of Slam/HS. More Slam -> more DPS.
+local mixes = {
+	{ 1464, 1464, 1464, 78 }, { 1464, 1464, 78, 1464 }, { 1464, 78, 1464, 1464 }, { 1464, 1464, 1464, 1464 },
+	{ 78, 78, 1464, 78 }, { 78, 78, 78, 1464 }, { 78, 78, 78, 78 }, { 78, 1464, 78, 78 },
+}
+for i, mix in ipairs(mixes) do
+	local seq = { 100, 772 }
+	local slams = 0
+	for _, id in ipairs(mix) do seq[#seq + 1] = id; if id == 1464 then slams = slams + 1 end end
+	pull("mixed-" .. (i % 2), seq, 150 + slams * 30 + i)
+end
+local rec, why = ns.StatRecommendation(20)
+assert(rec, why)
+local names2 = {}
+for i, id in ipairs(rec.spells) do names2[#names2 + 1] = (i == rec.loopFrom and "| " or "") .. ns.SpellName(id) end
+print("stat pick:", table.concat(names2, " > "), "loopFrom", rec.loopFrom, "n", rec.n)
+assert(rec.spells[1] == 100 and rec.spells[2] == 772 and rec.loopFrom == 3, "opener Charge > Rend")
+local slamCount, hsCount = 0, 0
+for i = rec.loopFrom, #rec.spells do
+	if rec.spells[i] == 1464 then slamCount = slamCount + 1 elseif rec.spells[i] == 78 then hsCount = hsCount + 1 end
+end
+assert(slamCount >= hsCount and slamCount > 0, "Slam weighted at least as much as HS")
+for _, l in ipairs(rec.lines) do print(l) end
+print("== compare report tail")
+local rep = ns.CompareReport(20)
+for i = math.max(1, #rep - 9), #rep do print(rep[i]) end
+local rec5 = ns.StatRecommendation(3)
+assert(not rec5, "too few fights -> nil")
+------------------------------------------------------------------ warlock
+print("== warlock")
+function UnitClass() return "Warlock", "WARLOCK" end
+C_SpecializationInfo.GetSpecializationInfo = function() return 1, mockSpec end
+mockSpec = "No spec"
+ns.UI.SelectTab(2)
+print("BANNER[warlock empty]", ns.ProfilesUI.BannerText())
+assert(ns.ProfilesUI.BannerText():find("Add suggested"), "warlock sees suggested")
+local wa, ws, wm = ns.Presets.Install()
+print("warlock added", wa, "missing", #wm)
+assert(wa == 8 and #wm == 0)
+ns.Profiles.SetAuto(true)
+local function at(lvl, spec) level = lvl; mockSpec = spec; return ns.Profiles.ActiveName() end
+for _, c in ipairs({ { 3, "No spec" }, { 6, "No spec" }, { 16, "No spec" }, { 16, "Affliction" }, { 32, "Affliction" },
+	{ 32, "Destruction" }, { 32, "Demonology" }, { 45, "Affliction" }, { 45, "Destruction" } }) do
+	print(string.format("  level %2d %-12s -> %s", c[1], c[2], at(c[1], c[2])))
+end
+assert(at(16, "Affliction") == "DoTs & Wand")
+assert(at(32, "Affliction") == "Affliction: Siphon Life")
+assert(at(45, "Destruction") == "Destruction: Incinerate")
+-- talents not taken: Siphon Life / Wrack unknown -> fall back
+local unknown = { [18265] = true, [1316697] = true }
+IsPlayerSpell = function(id) return not unknown[id] end
+assert(at(32, "Affliction") == "DoTs & Wand", "skips Siphon Life without talent: " .. tostring(at(32, "Affliction")))
+assert(at(45, "Affliction") == "DoTs & Wand")
+local miss = ns.Profiles.MissingSpells(ns.Profiles.Get("Affliction: Siphon Life"))
+assert(#miss == 1 and miss[1] == 18265)
+unknown[1316697] = nil; unknown[18265] = nil
+assert(at(45, "Affliction") == "Affliction: Wrack")
+IsPlayerSpell = nil
+print("  talent gating ok")
+-- known-only view when the window is closed, all steps when it's open
+do
+	local T = ns.Tracker
+	local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+	level = 32; mockSpec = "Affliction"
+	IsPlayerSpell = function(id) return id ~= 18265 end -- no Siphon Life talent
+	ns.db.hud.shown = true; ns.db.hud.combatOnly = false
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive("Affliction: Siphon Life")
+	if ns.UI.IsOpen() then ns.UI.Toggle() end
+	T.Refresh()
+	assert(#T.seq == 3 and T.loopFrom == 1, "closed: 3 known steps, got " .. #T.seq)
+	UnitAffectingCombat = function() return true end -- mid-fight: keep place
+	ns.UI.Toggle(); assert(ns.UI.IsOpen())
+	assert(#T.seq == 4 and T.unknown[3], "open: all 4 steps, step 3 dimmed")
+	cast(980); cast(172); assert(T.step == 4, "skips unknown Siphon Life, got " .. T.step)
+	ns.UI.Toggle(); assert(not ns.UI.IsOpen())
+	assert(#T.seq == 3 and T.step == 3, "closing keeps place (on Shoot), got " .. T.step)
+	IsPlayerSpell = nil
+	print("  open/closed views ok")
+	UnitAffectingCombat = function() return false end
+	-- learning a spell out of combat restarts at step 1 (new spell is next, not "done")
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive("Bolt & Burn"); level = 2
+	IsPlayerSpell = function(id) return id ~= 348 end -- Immolate not bought yet
+	ns.knownByName = nil; T.Refresh()
+	assert(#T.seq == 1 and T.seq[1] == 686, "only Shadow Bolt before training")
+	cast(686)
+	IsPlayerSpell = nil; fire("SPELLS_CHANGED")
+	assert(#T.seq == 2 and T.step == 1 and T.seq[1] == 348, "Immolate is the next cast, got step " .. T.step)
+	print("  learn out of combat ok")
+	-- DoT-aware loop: Shadow Bolt until Immolate drops, then Immolate again
+	ns.Profiles.Get("Bolt & Burn").loopFrom = 2 -- as added by an older version
+	assert(ns.Presets.Upgrade() >= 1 and ns.Profiles.Get("Bolt & Burn").loopFrom == 1, "preset upgraded to loop from 1")
+	T.Refresh(); mockTarget = true
+	cast(348); assert(T.step == 2, "Immolate -> Shadow Bolt")
+	mockAuras = { "Immolate" }
+	cast(686); assert(T.step == 2, "Immolate still up: Shadow Bolt again, got " .. T.step)
+	cast(686); assert(T.step == 2)
+	mockAuras = {}
+	cast(686); assert(T.step == 1, "Immolate dropped: back to Immolate, got " .. T.step)
+	mockAuras = { "Immolate" }; fire("UNIT_AURA", "target")
+	assert(T.step == 2, "re-applied (seen via aura event): move on")
+	mockTarget, mockAuras = false, {}
+	print("  dot-aware loop ok")
+	-- debuffs hidden by the client: time the DoT instead (Immolate 15s)
+	issecretvalue = function(v) return v == "SECRET" end
+	T.Reset(); mockTarget = true; mockAuras = { "SECRET" }
+	now = 1000; cast(348); assert(T.step == 2)
+	now = 1002; cast(686); assert(T.step == 2, "timer: Immolate still up at 2s, got " .. T.step)
+	now = 1010; cast(686); assert(T.step == 2, "still up at 10s")
+	assert(T.auraMode == "timer")
+	now = 1016; cast(686); assert(T.step == 1, "timer: Immolate due at 16s, got " .. T.step)
+	fire("PLAYER_REGEN_ENABLED")
+	mockTarget, mockAuras = false, {}
+	issecretvalue = nil
+	print("  dot timer fallback ok")
+	-- casts move the tracker on when they START; interrupts undo it
+	local function start(id, g, castTime)
+		UnitCastingInfo = function() return "x", "", 0, now * 1000, (now + castTime) * 1000 end
+		fire("UNIT_SPELLCAST_START", "player", g, id)
+	end
+	local function land(id, g) UnitCastingInfo = nil; fire("UNIT_SPELLCAST_SUCCEEDED", "player", g, id) end
+	issecretvalue = function(v) return v == "SECRET" end
+	T.Reset(); mockTarget = true; mockAuras = { "SECRET" } -- timer mode
+	now = 2000; start(348, "c1", 2); assert(T.step == 2, "moves on as Immolate starts")
+	now = 2002; land(348, "c1"); assert(T.step == 2, "no double move when it lands")
+	start(686, "c2", 1.7); assert(T.step == 2, "Shadow Bolt start: Immolate up, bolt again")
+	fire("UNIT_SPELLCAST_INTERRUPTED", "player", "c2", 686); assert(T.step == 2, "interrupt restores")
+	now = 2005; start(686, "c3", 1.7); land(686, "c3")
+	-- Immolate landed at 2002 (lasts to 2017): at 2016 it's still up, but the bolt
+	-- started then lands at 2017.7 after it drops, so Immolate is next.
+	now = 2016; start(686, "c4", 1.7); assert(T.step == 1, "look-ahead: Immolate due when this bolt lands, got " .. T.step)
+	T.Reset() -- (sanity) without a cast in progress, still up at 2016
+	assert(T.step == 2, "still up at 2016 without look-ahead")
+	fire("PLAYER_REGEN_ENABLED"); issecretvalue = nil; mockTarget, mockAuras = false, {}
+	print("  cast-start timing ok")
+
+	-- item version
+	local GRENADE, GSPELL = 4390, 4068
+	local count = 5
+	GetItemSpell = function(i) if i == GRENADE then return "Iron Grenade", GSPELL end end
+	GetItemCount = function(i) return i == GRENADE and count or 0 end
+	GetItemInfo = function(i) if i == GRENADE then return "Iron Grenade", nil, nil, 35, 0 end end
+	GetItemInfoInstant = function(i) if i == GRENADE then return i, "", "", "", 0, 7, 2 end end
+	GetItemIcon = function() return 133713 end
+	C_Container = { GetContainerNumSlots = function(b) return b == 0 and 1 or 0 end,
+		GetContainerItemID = function(b, s) return (b == 0 and s == 1) and GRENADE or nil end }
+	names[GSPELL] = "Iron Grenade"
+	level = 16
+	local name, used = ns.Presets.MakeItemVersion("DoTs & Wand")
+	assert(name == "DoTs & Wand + items" and used[1] == "Iron Grenade", tostring(name) .. " " .. tostring(used))
+	local p = ns.Profiles.Get(name)
+	assert(p.spells[1] == -GRENADE and p.spells[2] == 980 and p.loopFrom == 2, "grenade opener, then the loop")
+	ns.Profiles.SetAuto(true)
+	assert(ns.Profiles.ActiveName() == name, "auto prefers item version: " .. tostring(ns.Profiles.ActiveName()))
+	T.Refresh()
+	cast(GSPELL); assert(T.step == 2, "grenade throw advances")
+	count = 0; fire("BAG_UPDATE_DELAYED")
+	assert(ns.Profiles.ActiveName() == "DoTs & Wand", "falls back when out of grenades")
+	print("  item version ok")
+end
+-- warrior profiles untouched (stored per class)
+function UnitClass() return "Warrior", "WARRIOR" end
+assert(ns.Profiles.Get("Charge, Bloodrage, Rend"), "warrior presets still there")
+
+-- hovering a tracker icon shows the spell tooltip, at the rank you know,
+-- and still works with the tracker locked
+print("== tracker tooltips")
+names[6547] = "Rend"; known[#known + 1] = 6547 -- Rend rank 2 in the spellbook
+ns.knownIdByName = nil
+local shownSpell
+GameTooltip.SetSpellByID = function(_, id) shownSpell = id end
+local ch = ns.NewChain(CreateFrame("Frame"), 32, 8)
+ch:SetSpells({ 100, 772 })
+ch.nodes[2].scripts.OnEnter(ch.nodes[2])
+assert(shownSpell == 6547, "tooltip shows the known rank of Rend, got " .. tostring(shownSpell))
+ch.nodes[1].scripts.OnEnter(ch.nodes[1])
+assert(shownSpell == 100, "Charge tooltip")
+GameTooltip.SetSpellByID = nil
+-- locked: icons keep hover (motion) but let clicks through
+local motion, clicks
+local W = getmetatable(ch.nodes[1])
+W.SetMouseMotionEnabled = function(_, v) motion = v end
+W.SetMouseClickEnabled = function(_, v) clicks = v end
+ns.db.hud.shown = false
+ns.Tracker.Toggle()
+ns.db.hud.locked = true
+ns.Tracker.ApplyLock()
+assert(motion == true and clicks == false, "locked icons: hover on, clicks off")
+ns.db.hud.locked = false
+ns.Tracker.ApplyLock()
+assert(clicks == true, "unlocked icons: clicks on")
+W.SetMouseMotionEnabled, W.SetMouseClickEnabled = nil, nil
+print("  tooltips ok")
+print("ALL CHECKS PASSED")

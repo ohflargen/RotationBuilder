@@ -1,0 +1,337 @@
+local ADDON, ns = ...
+
+ns.VERSION = "0.9.0"
+
+-- Names shown in the game's Key Bindings menu (see Bindings.xml)
+BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
+BINDING_NAME_ROTATIONBUILDER_TOGGLEHUD = "Show/hide sequence tracker"
+BINDING_NAME_ROTATIONBUILDER_RESET = "Restart sequence"
+ns.GCD = 1.5 -- used for the approximate downtime metric
+ns.MELEE_ID = 6603 -- "Auto Attack"
+
+local DEFAULT_SETTINGS = {
+	label = "default",   -- rotation label applied to new pulls
+	minDuration = 4,     -- pulls shorter than this (seconds) are discarded
+	maxPulls = 1000,     -- oldest pulls are dropped beyond this
+	announce = true,     -- print a one-line summary after each pull
+}
+
+---------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------
+
+-- The client can hand addons "secret" values in restricted contexts.
+-- Anything secret must not be compared or stored, so check before use.
+function ns.IsSecret(v)
+	return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+function ns.Print(...)
+	print("|cff66ccffRotationBuilder:|r", ...)
+end
+
+function ns.CharKey()
+	local name, realm = UnitFullName("player")
+	realm = realm or GetRealmName() or "?"
+	return (name or "?") .. "-" .. realm
+end
+
+local nameCache = {}
+function ns.SpellName(id)
+	if id == ns.MELEE_ID then return "Melee" end
+	if nameCache[id] then return nameCache[id] end
+	local name
+	if type(id) == "number" and id < 0 then -- rotation step that uses an item
+		local item = -id
+		if C_Item and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(item) end
+		if not name and GetItemInfo then name = GetItemInfo(item) end
+		if not name then return "item:" .. item end -- not cached yet; don't remember
+		nameCache[id] = name
+		return name
+	end
+	if C_Spell and C_Spell.GetSpellName then
+		name = C_Spell.GetSpellName(id)
+	elseif GetSpellInfo then
+		name = GetSpellInfo(id)
+	end
+	name = name or ("spell:" .. tostring(id))
+	nameCache[id] = name
+	return name
+end
+
+-- Returns the current spec name, trying modern and classic-style APIs.
+function ns.GetSpec()
+	local ok, result = pcall(function()
+		if C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
+			local idx = C_SpecializationInfo.GetSpecialization()
+			if idx and idx > 0 and C_SpecializationInfo.GetSpecializationInfo then
+				local _, name = C_SpecializationInfo.GetSpecializationInfo(idx)
+				if name then return name end
+			end
+		end
+		if GetSpecialization and GetSpecializationInfo then
+			local idx = GetSpecialization()
+			if idx and idx > 0 then
+				local _, name = GetSpecializationInfo(idx)
+				if name then return name end
+			end
+		end
+		if GetTalentTabInfo then
+			local bestName, bestPts = nil, 0
+			local n = GetNumTalentTabs and GetNumTalentTabs() or 3
+			for i = 1, n do
+				local r = { GetTalentTabInfo(i) }
+				local name, pts
+				if type(r[1]) == "number" then
+					name, pts = r[2], r[5] -- id, name, desc, icon, pointsSpent
+				else
+					name, pts = r[1], r[3] -- name, icon, pointsSpent
+				end
+				if type(pts) == "number" and pts > bestPts then
+					bestName, bestPts = name, pts
+				end
+			end
+			if bestName then return bestName end
+		end
+		return nil
+	end)
+	return (ok and result) or "No spec"
+end
+
+-- Active (non-passive) spells in the player's spellbook, sorted by ID.
+function ns.ScanKnownSpells()
+	local list = {}
+	local ok = pcall(function()
+		if not (C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and Enum and Enum.SpellBookSpellBank) then
+			return
+		end
+		local bank = Enum.SpellBookSpellBank.Player
+		local spellType = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+		-- Line 1 is the "General" tab (Auto Attack, mounts, etc.); skip it.
+		for line = 2, C_SpellBook.GetNumSpellBookSkillLines() do
+			local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
+			if info and not info.shouldHide and not info.offSpecID then
+				for slot = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
+					local item = C_SpellBook.GetSpellBookItemInfo(slot, bank)
+					if item and item.spellID and not item.isPassive and not item.isOffSpec
+						and (spellType == nil or item.itemType == spellType) then
+						list[#list + 1] = item.spellID
+					end
+				end
+			end
+		end
+	end)
+	if not ok then wipe(list) end
+	table.sort(list)
+	return list
+end
+
+-- Remember which spells this character had at its current level.
+function ns.SnapshotKnownSpells()
+	local key, level = ns.CharKey(), UnitLevel("player")
+	local list = ns.ScanKnownSpells()
+	if #list == 0 then return end
+	ns.db.known[key] = ns.db.known[key] or {}
+	local byLevel = ns.db.known[key]
+
+	-- Compare with the most recent earlier snapshot to spot newly learned spells.
+	local before = byLevel[level]
+	if not before then
+		local best
+		for lvl in pairs(byLevel) do
+			if lvl < level and (not best or lvl > best) then best = lvl end
+		end
+		before = best and byLevel[best]
+	end
+	byLevel[level] = list
+	ns.Profiles.NoteNewSpells(before, list)
+end
+
+-- Snapshot of gear and combat stats, stored with each pull so results from
+-- different gear can be told apart. Every read is guarded: missing APIs or
+-- hidden values are simply left out.
+function ns.GearSnapshot()
+	local g = {}
+	local function put(key, fn, ...)
+		if type(fn) ~= "function" then return end
+		local ok, a, b, c = pcall(fn, ...)
+		if ok then g[key] = { a, b, c } end
+	end
+	put("ilvl", GetAverageItemLevel)
+	put("ap", UnitAttackPower, "player")
+	put("crit", GetCritChance)
+	put("haste", GetHaste)
+	put("mastery", GetMasteryEffect)
+	put("str", UnitStat, "player", 1)
+	put("agi", UnitStat, "player", 2)
+	put("int", UnitStat, "player", 4)
+	put("speed", UnitAttackSpeed, "player")
+
+	local function num(v) if ns.Readable(v) and type(v) == "number" then return v end end
+	local out = {}
+	if g.ilvl then out.ilvl = num(g.ilvl[2]) or num(g.ilvl[1]) end -- equipped, else overall
+	if g.ap then
+		local base, pos, neg = num(g.ap[1]), num(g.ap[2]) or 0, num(g.ap[3]) or 0
+		if base then out.ap = base + pos + neg end
+	end
+	for _, k in ipairs({ "crit", "haste", "mastery", "speed" }) do
+		if g[k] then out[k] = num(g[k][1]) end
+	end
+	for _, k in ipairs({ "str", "agi", "int" }) do
+		if g[k] then out[k] = num(g[k][1]) end -- effective stat
+	end
+	for k, v in pairs(out) do out[k] = math.floor(v * 10 + 0.5) / 10 end
+	return out
+end
+
+---------------------------------------------------------------------------
+-- Saved variables
+---------------------------------------------------------------------------
+
+local function InitDB()
+	RotationBuilderDB = RotationBuilderDB or {}
+	local db = RotationBuilderDB
+	db.version = 1
+	db.settings = db.settings or {}
+	for k, v in pairs(DEFAULT_SETTINGS) do
+		if db.settings[k] == nil then db.settings[k] = v end
+	end
+	db.pulls = db.pulls or {}
+	db.known = db.known or {}
+	db.profiles = db.profiles or {}
+	db.active = db.active or {}
+	db.autoProfile = db.autoProfile or {}
+	db.newSpells = db.newSpells or {}
+	db.hud = db.hud or {}
+	local hud = db.hud
+	if hud.shown == nil then hud.shown = false end
+	if hud.locked == nil then hud.locked = false end
+	if hud.combatOnly == nil then hud.combatOnly = false end
+	hud.point = hud.point or { "CENTER", "CENTER", 0, -180 }
+	hud.scale = hud.scale or 1
+	ns.db = db
+end
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+
+local HELP = {
+	"|cffffff00/rb|r - open the window",
+	"|cffffff00/rb profiles|r - edit rotation profiles and the on-screen tracker",
+	"|cffffff00/rb hud|r - show/hide the on-screen sequence tracker",
+	"|cffffff00/rb reset|r - restart the tracker at step 1",
+	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
+	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
+	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
+	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
+	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
+	"|cffffff00/rb last|r - detailed report of your last pull",
+	"|cffffff00/rb status|r - which data sources this client allows",
+	"|cffffff00/rb dmdump|r - show raw data from Blizzard's damage meter (for troubleshooting)",
+	"|cffffff00/rb min <seconds>|r - ignore pulls shorter than this",
+	"|cffffff00/rb announce|r - toggle the after-pull summary line",
+	"|cffffff00/rb clear|r - delete this character's recorded pulls",
+}
+
+local function HandleSlash(msg)
+	msg = strtrim(msg or "")
+	local cmd, rest = msg:match("^(%S*)%s*(.-)$")
+	cmd = (cmd or ""):lower()
+
+	if cmd == "" then
+		ns.UI.Toggle()
+	elseif cmd == "profiles" then
+		ns.UI.ShowProfiles()
+	elseif cmd == "hud" then
+		ns.Tracker.Toggle()
+	elseif cmd == "reset" then
+		ns.Tracker.Reset()
+	elseif cmd == "use" then
+		if ns.Profiles.Get(rest) then
+			ns.Profiles.SetAuto(false)
+			ns.Profiles.SetActive(rest)
+			ns.Print("Active profile:", rest)
+		else
+			ns.Print("No profile named '" .. rest .. "'. Profiles: " .. table.concat(ns.Profiles.List(), ", "))
+		end
+	elseif cmd == "auto" then
+		ns.Profiles.SetAuto(not ns.Profiles.AutoEnabled())
+		ns.Print("Auto-switch by level", ns.Profiles.AutoEnabled() and "on" or "off",
+			"- now using:", ns.Profiles.ActiveName() or "none")
+	elseif cmd == "scale" then
+		local s = tonumber(rest)
+		if s and s >= 0.5 and s <= 2 then
+			ns.db.hud.scale = s
+			if RotationBuilderHUD then RotationBuilderHUD:SetScale(s) end
+		else
+			ns.Print("Tracker scale:", ns.db.hud.scale, "(use a number from 0.5 to 2)")
+		end
+	elseif cmd == "label" then
+		if rest == "" then
+			ns.Print("Current label:", ns.db.settings.label)
+		else
+			ns.SetLabel(rest)
+		end
+	elseif cmd == "compare" then
+		local arg = rest:lower()
+		local level = (arg == "all") and "all" or tonumber(arg) or UnitLevel("player")
+		ns.UI.ShowCompare(level)
+	elseif cmd == "last" then
+		ns.UI.Show(ns.LastPullReport())
+	elseif cmd == "status" then
+		ns.UI.Show(ns.StatusReport())
+	elseif cmd == "dmdump" then
+		ns.UI.Show(ns.Recorder.DumpReport())
+	elseif cmd == "min" then
+		local n = tonumber(rest)
+		if n and n >= 0 then
+			ns.db.settings.minDuration = n
+			ns.Print("Pulls shorter than", n, "seconds will be ignored.")
+		else
+			ns.Print("Minimum pull length:", ns.db.settings.minDuration, "s")
+		end
+	elseif cmd == "announce" then
+		ns.db.settings.announce = not ns.db.settings.announce
+		ns.Print("After-pull summary", ns.db.settings.announce and "on" or "off")
+	elseif cmd == "clear" then
+		if rest:lower() == "confirm" then
+			local key, kept, removed = ns.CharKey(), {}, 0
+			for _, p in ipairs(ns.db.pulls) do
+				if p.char == key then removed = removed + 1 else kept[#kept + 1] = p end
+			end
+			ns.db.pulls = kept
+			ns.Print("Deleted", removed, "pulls for", key)
+		else
+			ns.Print("This deletes every recorded pull for this character. Type |cffffff00/rb clear confirm|r to proceed.")
+		end
+	else
+		for _, line in ipairs(HELP) do print(line) end
+	end
+end
+
+function ns.SetLabel(label)
+	label = strtrim(label or "")
+	if label == "" then return end
+	ns.db.settings.label = label
+	ns.Print("New pulls will be tagged as |cff00ff00" .. label .. "|r")
+	if ns.UI.RefreshLabel then ns.UI.RefreshLabel() end
+end
+
+---------------------------------------------------------------------------
+-- Bootstrap
+---------------------------------------------------------------------------
+
+local boot = CreateFrame("Frame")
+boot:RegisterEvent("ADDON_LOADED")
+boot:SetScript("OnEvent", function(self, event, name)
+	if name ~= ADDON then return end
+	self:UnregisterEvent("ADDON_LOADED")
+	InitDB()
+	SLASH_ROTATIONBUILDER1 = "/rb"
+	SLASH_ROTATIONBUILDER2 = "/rotationbuilder"
+	SlashCmdList.ROTATIONBUILDER = HandleSlash
+	ns.Recorder.Init()
+	pcall(ns.Presets.Upgrade) -- refresh suggested rotations added by older versions
+	ns.Tracker.Init()
+end)
