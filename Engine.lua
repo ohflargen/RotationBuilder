@@ -424,7 +424,7 @@ local function Evaluate(st, ctx)
 	local function no(why, wait) st.why = why; st.wait = wait or NEVER; return st end
 
 	local selfOnly = st.kind == "buff" or st.kind == "cd" or st.kind == "totem"
-	if st.kind == "cd" and not ctx.combat then return no("combat only") end
+	if (st.kind == "cd" or e.combat) and not ctx.combat then return no("combat only") end
 	if not ctx.combat then
 		if e.opener then
 			if not ctx.target then return no("needs an enemy target") end
@@ -485,7 +485,8 @@ local function Evaluate(st, ctx)
 	-- Resource conditions (skipped when hidden)
 	if e.cp and ctx.cp and ctx.cp < e.cp then return no(e.cp .. " combo points") end
 	if e.power and ctx.power and ctx.power < e.power then return no("needs " .. e.power .. " power", 1.5) end
-	if e.below and ctx.power and ctx.power >= e.below then return no("only below " .. e.below .. " power") end
+	-- "Only when low" needs to actually see your Rage/Energy (Bloodrage, Tiger's Fury).
+	if e.below and (not ctx.power or ctx.power >= e.below) then return no("only below " .. e.below .. " power") end
 	if e.manaBelow then
 		if not ctx.mana or ctx.mana >= e.manaBelow then return no("mana is fine") end
 	end

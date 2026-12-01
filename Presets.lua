@@ -16,7 +16,7 @@ local ADDON, ns = ...
 -- stance, Shield Block without a shield) and Battle Shout while you have it,
 -- so those can sit in the sequence without stalling it. It waits on a step
 -- that only lacks Rage. That's also why no opener starts with Battle Shout:
--- you have no Rage at the pull, so Charge or Bloodrage come first.
+-- you have no Rage at the pull, so Charge (or the first hits) come first.
 --
 -- `old` lists earlier versions of a rotation's spells: an installed copy that
 -- still matches one is updated to the new spells (an edited copy is left alone).
@@ -30,6 +30,10 @@ local WHIRLWIND, BLOODTHIRST = 1680, 23881
 local OVERPOWER, EXECUTE = 7384, 5308
 local SUNDER, REVENGE, SHIELD_BLOCK = 7386, 6572, 2565
 local CONCUSSION_BLOW, SHIELD_SLAM = 12809, 23922
+
+-- Bloodrage isn't a step: it costs health, which means more eating between
+-- pulls while levelling solo. Each rotation's notes say when it's worth it.
+local BR_NOTE = " Bloodrage costs health: only press it when you're short on Rage with health to spare (above ~70%)."
 
 P.WARRIOR = {
 	{
@@ -45,59 +49,70 @@ P.WARRIOR = {
 		notes = "Charge in for free Rage, Rend (skipped while it bleeds), Battle Shout if it's down, then spend spare Rage on Heroic Strike.",
 	},
 	{
-		name = "Charge, Bloodrage, Rend", minLevel = 10,
-		spells = { CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE }, loopFrom = 3,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, HEROIC_STRIKE } },
-		notes = "Charge, then Bloodrage for extra Rage. Overpower (12+) and Execute (24+) show up only when the game allows them (after a dodge / under 20% health).",
+		name = "Charge, Rend, Overpower", minLevel = 10,
+		oldNames = { "Charge, Bloodrage, Rend" },
+		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, HEROIC_STRIKE },
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE } },
+		notes = "Charge for Rage, Rend, Battle Shout if it's down, Heroic Strike with spare Rage. Overpower (12+) and Execute (24+) show up only when the game allows them (after a dodge / under 20% health)." .. BR_NOTE,
 	},
 	{
 		name = "Arms: Slam", minLevel = 30, spec = "Arms",
-		spells = { CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SLAM, HEROIC_STRIKE }, loopFrom = 3,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, SLAM, HEROIC_STRIKE } },
-		notes = "Slam is your main filler now. Execute below 20% health and Overpower after a dodge; the tracker shows them only when they're usable.",
+		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SLAM, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, SLAM, HEROIC_STRIKE },
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SLAM, HEROIC_STRIKE } },
+		notes = "Slam is your main filler now. Execute below 20% health and Overpower after a dodge; the tracker shows them only when they're usable." .. BR_NOTE,
 	},
 	{
 		name = "Arms: Mortal Strike", minLevel = 40, spec = "Arms",
-		spells = { CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SLAM, SLAM }, loopFrom = 3,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, MORTAL_STRIKE, SLAM, SLAM } },
-		notes = "Mortal Strike is an Arms talent. Mortal Strike on cooldown, Slam between. Execute below 20%, Overpower on procs. Sweeping Strikes for packs.",
+		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SLAM, SLAM }, loopFrom = 2,
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, MORTAL_STRIKE, SLAM, SLAM },
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SLAM, SLAM } },
+		notes = "Mortal Strike is an Arms talent. Mortal Strike on cooldown, Slam between. Execute below 20%, Overpower on procs. Sweeping Strikes for packs." .. BR_NOTE,
 	},
 	{
 		name = "Fury: Whirlwind", minLevel = 36, spec = "Fury",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE }, loopFrom = 3,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE } },
-		notes = "Whirlwind on cooldown, Heroic Strike with spare Rage. Execute below 20% health.",
+		spells = { CHARGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE },
+			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE } },
+		notes = "Whirlwind on cooldown, Heroic Strike with spare Rage. Execute below 20% health." .. BR_NOTE,
 	},
 	{
 		name = "Fury: Bloodthirst", minLevel = 40, spec = "Fury",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE }, loopFrom = 3,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE } },
-		notes = "Bloodthirst is a Fury talent. Whirlwind and Bloodthirst on cooldown; Heroic Strike only above ~65 Rage. Execute below 20% health.",
+		spells = { CHARGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE },
+			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE } },
+		notes = "Bloodthirst is a Fury talent. Whirlwind and Bloodthirst on cooldown; Heroic Strike only above ~65 Rage. Execute below 20% health." .. BR_NOTE,
 	},
 
 	-- Protection (Icy Veins priority: Shield Block, Shield Slam, Revenge,
 	-- Thunder Clap, Rend, Sunder Armor, Heroic Strike with spare Rage).
 	-- Charge only works in Battle Stance out of combat; in Defensive Stance
-	-- the tracker skips it and you open with Bloodrage.
+	-- the tracker skips it. Battle Shout leads the loop: skipped while it's
+	-- up, and it waits for the Rage the first hits give you.
 	{
 		name = "Prot: Revenge", minLevel = 14, spec = "Protection",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 4,
-		notes = "Defensive Stance. Revenge whenever it lights up after a block, dodge or parry (it's skipped otherwise), Rend while it's off, Sunder Armor, Heroic Strike with spare Rage. Demoralizing Shout on hard-hitting mobs.",
+		spells = { CHARGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Defensive Stance. Revenge whenever it lights up after a block, dodge or parry (it's skipped otherwise), Rend while it's off, Sunder Armor, Heroic Strike with spare Rage. Demoralizing Shout on hard-hitting mobs." .. BR_NOTE,
 	},
 	{
 		name = "Prot: Shield Block", minLevel = 16, spec = "Protection",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 4,
-		notes = "Defensive Stance with a shield. Shield Block makes you block, which lights up Revenge: block, Revenge, Rend, Sunder, then Heroic Strike with spare Rage. Thunder Clap for packs, Demoralizing Shout on hard hitters.",
+		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Defensive Stance with a shield. Shield Block makes you block, which lights up Revenge: block, Revenge, Rend, Sunder, then Heroic Strike with spare Rage. Thunder Clap for packs, Demoralizing Shout on hard hitters." .. BR_NOTE,
 	},
 	{
 		name = "Prot: Concussion Blow", minLevel = 30, spec = "Protection",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 4,
-		notes = "Concussion Blow is a Protection talent. Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage.",
+		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Concussion Blow is a Protection talent. Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage." .. BR_NOTE,
 	},
 	{
 		name = "Prot: Shield Slam", minLevel = 40, spec = "Protection",
-		spells = { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 4,
-		notes = "Shield Slam is a Protection talent: save Rage for it. Shield Block, Shield Slam, Revenge, Rend, Sunder Armor, Heroic Strike only with extra Rage. Thunder Clap for packs.",
+		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Shield Slam is a Protection talent: save Rage for it. Shield Block, Shield Slam, Revenge, Rend, Sunder Armor, Heroic Strike only with extra Rage. Thunder Clap for packs." .. BR_NOTE,
 	},
 }
 
@@ -230,12 +245,28 @@ local function ClassKey()
 	return classFile
 end
 
+-- A suggested rotation that was renamed: carry an installed copy under an
+-- old name over to the new one (keeps it selected if it was active).
+local function RenameOld(def)
+	if ns.Profiles.Get(def.name) then return false end
+	for _, old in ipairs(def.oldNames or {}) do
+		local prof = ns.Profiles.Get(old)
+		if prof and prof.preset then
+			return ns.Profiles.Rename(old, def.name) == def.name
+		end
+	end
+	return false
+end
+
 -- Bring already-added suggested rotations up to date (notes, loop start),
 -- but only if you haven't changed their spells.
 function P.Upgrade()
 	local list = P[ClassKey() or ""]
 	if not list then return 0 end
 	local n = 0
+	for _, def in ipairs(list) do
+		if RenameOld(def) then n = n + 1 end
+	end
 	-- The spells as installed (IDs this client doesn't know are dropped).
 	local function Installed(spells)
 		local out = {}
@@ -292,6 +323,7 @@ function P.Install()
 	if not list then return 0, 0, {} end
 	local added, skipped, missing, seen = 0, 0, {}, {}
 	for _, def in ipairs(list) do
+		RenameOld(def)
 		local existing = ns.Profiles.Get(def.name)
 		if existing then
 			if existing.preset then existing.notes = def.notes end -- keep tips current

@@ -283,7 +283,7 @@ end
 ns.Profiles.SetAuto(true)
 level = 16
 print("auto at 16 (Arms):", ns.Profiles.ActiveName())
-assert(ns.Profiles.ActiveName() == "Charge, Bloodrage, Rend")
+assert(ns.Profiles.ActiveName() == "Charge, Rend, Overpower", "level 16: " .. tostring(ns.Profiles.ActiveName()))
 level = 45
 print("auto at 45 (Arms):", ns.Profiles.ActiveName())
 assert(ns.Profiles.ActiveName() == "Arms: Mortal Strike", "spec-specific at 45")
@@ -295,28 +295,43 @@ C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms" end
 level = 16
 local a2, s2 = ns.Presets.Install()
 assert(a2 == 0 and s2 == 11, "re-install skips existing")
+for _, def in ipairs(ns.Presets.WARRIOR) do
+	for _, id in ipairs(def.spells) do assert(id ~= 2687, def.name .. ": no Bloodrage step") end
+end
 
--- an unedited copy of the old version (Battle Shout first) gets the new order
+-- an installed copy under the old name, with Bloodrage in the opener, is
+-- renamed and brought up to date (and stays the active one)
+ns.Profiles.SetAuto(false)
+ns.Profiles.Rename("Charge, Rend, Overpower", "Charge, Bloodrage, Rend")
+ns.Profiles.SetActive("Charge, Bloodrage, Rend")
 local cbr = ns.Profiles.Get("Charge, Bloodrage, Rend")
+wipe(cbr.spells); for _, id in ipairs({ 100, 2687, 772, 6673, 5308, 7384, 78 }) do cbr.spells[#cbr.spells + 1] = id end
+cbr.loopFrom = 3
+assert(ns.Presets.Upgrade() >= 2, "renamed + upgraded")
+assert(not ns.Profiles.Get("Charge, Bloodrage, Rend") and ns.Profiles.Get("Charge, Rend, Overpower") == cbr, "renamed")
+assert(cbr.spells[2] == 772 and #cbr.spells == 6 and cbr.loopFrom == 2, "Bloodrage step removed")
+assert(ns.Profiles.ActiveName() == "Charge, Rend, Overpower", "still the active rotation")
+-- the even older version (Battle Shout first) upgrades too
 wipe(cbr.spells); for _, id in ipairs({ 6673, 100, 2687, 772, 78 }) do cbr.spells[#cbr.spells + 1] = id end
-assert(ns.Presets.Upgrade() >= 1 and cbr.spells[1] == 100 and cbr.loopFrom == 3, "old preset upgraded")
+assert(ns.Presets.Upgrade() >= 1 and cbr.spells[1] == 100 and cbr.loopFrom == 2, "old preset upgraded")
 -- an edited copy is left alone
 local mr = ns.Profiles.Get("Arms: Mortal Strike")
 wipe(mr.spells); for _, id in ipairs({ 6673, 12294 }) do mr.spells[#mr.spells + 1] = id end
 ns.Presets.Upgrade()
 assert(mr.spells[1] == 6673 and #mr.spells == 2, "edited preset untouched")
+ns.Profiles.SetAuto(true)
 
 -- opener plays once, then the repeating part loops.
--- Charge, Bloodrage | Rend, Battle Shout, Execute, Overpower, Heroic Strike
+-- Charge | Rend, Battle Shout, Execute, Overpower, Heroic Strike
 ns.db.hud.shown = false
 ns.Tracker.Toggle()
 local T = ns.Tracker
 local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
-for _, id in ipairs({ 100, 2687, 772 }) do cast(id) end
-assert(T.step == 4, "after opener + Rend at Battle Shout, got " .. T.step)
-cast(6673); assert(T.step == 5, "no usability API: Execute shown, got " .. T.step)
+for _, id in ipairs({ 100, 772 }) do cast(id) end
+assert(T.step == 3, "after Charge + Rend at Battle Shout, got " .. T.step)
+cast(6673); assert(T.step == 4, "no usability API: Execute shown, got " .. T.step)
 cast(5308); cast(7384); cast(78)
-assert(T.step == 3, "HS loops back to step 3 (repeat part), got " .. T.step)
+assert(T.step == 2, "HS loops back to step 2 (repeat part), got " .. T.step)
 
 -- the game's "can't use that now" skips procs/stance steps; lacking Rage waits
 local usable = { Execute = false, Overpower = false }
@@ -328,39 +343,38 @@ end
 local playerBuffs = {}
 local targetAura = UnitAura
 UnitAura = function(u, i, f) if u == "player" then return playerBuffs[i] end return targetAura(u, i, f) end
-cast(772); assert(T.step == 4, "Battle Shout is down: shown, got " .. T.step)
-cast(6673); assert(T.step == 7, "Execute/Overpower not usable: skipped to HS, got " .. T.step)
+cast(772); assert(T.step == 3, "Battle Shout is down: shown, got " .. T.step)
+cast(6673); assert(T.step == 6, "Execute/Overpower not usable: skipped to HS, got " .. T.step)
 noRage["Heroic Strike"] = true
-fire("SPELL_UPDATE_USABLE"); assert(T.step == 7, "out of Rage: waits on HS, got " .. T.step)
+fire("SPELL_UPDATE_USABLE"); assert(T.step == 6, "out of Rage: waits on HS, got " .. T.step)
 noRage["Heroic Strike"] = nil
-cast(7384); assert(T.step == 7, "proc pressed out of order doesn't move the tracker")
-cast(78); assert(T.step == 3, "loop back to Rend, got " .. T.step)
+cast(7384); assert(T.step == 6, "proc pressed out of order doesn't move the tracker")
+cast(78); assert(T.step == 2, "loop back to Rend, got " .. T.step)
 playerBuffs[1] = "Battle Shout"
 usable.Execute = true
-cast(772); assert(T.step == 5, "Battle Shout up: skipped to Execute (now usable), got " .. T.step)
+cast(772); assert(T.step == 4, "Battle Shout up: skipped to Execute (now usable), got " .. T.step)
 usable.Execute = false
-fire("SPELL_UPDATE_USABLE"); assert(T.step == 7, "Execute faded: moves on to HS, got " .. T.step)
+fire("SPELL_UPDATE_USABLE"); assert(T.step == 6, "Execute faded: moves on to HS, got " .. T.step)
 C_Spell.IsSpellUsable, UnitAura = nil, targetAura
 fire("PLAYER_REGEN_ENABLED"); assert(T.step == 1, "combat end restarts opener")
 
--- Bloodrage (1 min cooldown) still cooling down on the next pull: skipped
+-- a step still on cooldown at the next pull is skipped (Charge, 15 s)
 local cds = {}
 C_Spell.GetSpellCooldown = function(name)
 	local c = cds[name]
 	return c and { startTime = c[1], duration = c[2], isEnabled = true } or { startTime = 0, duration = 0, isEnabled = true }
 end
-cds["Bloodrage"] = { now - 20, 60 }
-cast(100); assert(T.step == 3, "Bloodrage on cooldown: skipped to Rend, got " .. T.step)
+cds["Charge"] = { now - 5, 15 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 2, "Charge on cooldown: skipped to Rend, got " .. T.step)
 -- the global cooldown alone doesn't count
-fire("PLAYER_REGEN_ENABLED")
-cds["Bloodrage"] = { now, 1.5 }
-cast(100); assert(T.step == 2, "GCD only: Bloodrage still shown, got " .. T.step)
+cds["Charge"] = { now, 1.5 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 1, "GCD only: Charge still shown, got " .. T.step)
 -- almost ready (under a second): wait for it
-cds["Bloodrage"] = { now - 59.5, 60 }
-fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 2, "nearly ready: waits, got " .. T.step)
--- goes on cooldown while waiting on it (e.g. pressed off-tracker): move on
-cds["Bloodrage"] = { now, 60 }
-fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 3, "cooldown started: moves on, got " .. T.step)
+cds["Charge"] = { now - 14.5, 15 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 1, "nearly ready: waits, got " .. T.step)
+-- goes on cooldown while waiting on it: move on
+cds["Charge"] = { now, 15 }
+fire("SPELL_UPDATE_COOLDOWN"); assert(T.step == 2, "cooldown started: moves on, got " .. T.step)
 C_Spell.GetSpellCooldown = nil
 fire("PLAYER_REGEN_ENABLED")
 
@@ -374,7 +388,7 @@ chargeOk = false
 fire("UPDATE_SHAPESHIFT_FORM"); assert(T.step == 2, "back to Defensive: skipped again, got " .. T.step)
 -- once you've started the rotation it no longer jumps back
 chargeOk = true
-fire("UPDATE_SHAPESHIFT_FORM"); cast(100); assert(T.step == 2 and not T.untouched, "Charge cast: on to Bloodrage")
+fire("UPDATE_SHAPESHIFT_FORM"); cast(100); assert(T.step == 2 and not T.untouched, "Charge cast: on to Rend")
 fire("SPELL_UPDATE_USABLE"); assert(T.step == 2, "started: stays put, got " .. T.step)
 C_Spell.IsSpellUsable = nil
 fire("PLAYER_REGEN_ENABLED")
@@ -548,7 +562,7 @@ do
 end
 -- warrior profiles untouched (stored per class)
 function UnitClass() return "Warrior", "WARRIOR" end
-assert(ns.Profiles.Get("Charge, Bloodrage, Rend"), "warrior presets still there")
+assert(ns.Profiles.Get("Charge, Rend, Overpower"), "warrior presets still there")
 
 ------------------------------------------------------------------ hunter
 print("== hunter")
@@ -639,11 +653,29 @@ do
 	assert(upd() == "Battle Shout", "no Charge in Defensive: Battle Shout, got " .. tostring(E.now and E.now.name))
 	usable.Charge = nil
 
-	-- in combat: short combat cooldowns first (Blood Fury / Bloodrage at 99)
+	-- Bloodrage is never suggested before the pull (it costs health)
+	power = 0
+	for _, st in ipairs(E.queue) do assert(st.name ~= "Bloodrage", "no Bloodrage out of combat") end
+
+	-- in combat: racial combat buffs first (Blood Fury at 99)
 	inCombat = true
-	local now1 = upd()
-	assert(now1 == "Blood Fury" or now1 == "Bloodrage", "combat cooldown first, got " .. tostring(now1))
-	cds["Blood Fury"], cds["Bloodrage"] = { now - 10, 120 }, { now - 10, 60 }
+	assert(upd() == "Blood Fury", "combat cooldown first, got " .. tostring(E.now and E.now.name))
+	cds["Blood Fury"] = { now - 10, 120 }
+	-- Bloodrage: only with Rage under 20 AND health above 70%
+	power, mockHealth = 10, 1000
+	assert(upd() == "Bloodrage", "low Rage, full health: Bloodrage, got " .. tostring(E.now and E.now.name))
+	power = 30
+	assert(upd() ~= "Bloodrage", "Rage 30: no Bloodrage")
+	power, mockHealth = 10, 600
+	assert(upd() ~= "Bloodrage", "60% health: no Bloodrage")
+	mockHealth = 710
+	assert(upd() == "Bloodrage", "71% health, Rage 10: Bloodrage")
+	local hp = UnitHealth
+	UnitHealth = function() return "SECRET" end
+	issecretvalue = function(v) return v == "SECRET" end
+	assert(upd() ~= "Bloodrage", "health hidden: no Bloodrage")
+	UnitHealth, issecretvalue, mockHealth, power = hp, nil, 1000, 0
+	cds["Bloodrage"] = { now - 10, 60 }
 	cds["Battle Shout"] = nil
 	usable["Battle Shout"] = false -- (as if the buff were up)
 	-- Revenge without its proc is left out; Shield Block is next
@@ -796,12 +828,12 @@ do
 	-- step-by-step mode with a looping rotation
 	ns.db.hud.mode = "sequence"
 	ns.Profiles.SetAuto(false)
-	ns.Profiles.SetActive("Charge, Bloodrage, Rend")
+	ns.Profiles.SetActive("Charge, Rend, Overpower")
 	ns.db.hud.shown = false
 	T.Toggle()
 	local hud, chain, title, status = T.Widgets()
 	assert(title:IsShown() and status:IsShown(), "classic: name and step counter shown")
-	assert(title:GetText() == "Charge, Bloodrage, Rend", "classic: rotation name, got " .. tostring(title:GetText()))
+	assert(title:GetText() == "Charge, Rend, Overpower", "classic: rotation name, got " .. tostring(title:GetText()))
 	assert(status:GetText():find("/"), "classic: step counter, got " .. tostring(status:GetText()))
 	assert(chain.nodes[1].num:GetText() == 1 and chain.nodes[2].num:GetText() == 2, "classic: step numbers")
 	assert(chain.loopLine:IsShown(), "classic: repeats bracket")

@@ -25,6 +25,7 @@ local ADDON, ns = ...
 --   dur     fallback duration (seconds) for kind dot/debuff/buff/totem, used
 --           when the game hides auras in combat. Learned values replace it.
 --   ooc     also suggest it out of combat (pre-buffs, openers)
+--   combat  only in combat, even with an enemy targeted (Bloodrage)
 --   opener  suggest it out of combat with an enemy targeted, even if it
 --           normally needs a proc (Pyroblast)
 --   glow    only when the game lights it up (proc highlight), e.g. Nightfall
@@ -63,7 +64,8 @@ P.COMBAT_CDS = {
 		{ id = L(26297, 20554, 26296, 26635), note = "Racial: Berserking" },
 	},
 	WARRIOR = {
-		{ id = 2687, note = "Bloodrage: free Rage" },
+		-- (Bloodrage isn't here: it costs health, so it's a conditional entry
+		-- in the warrior lists below instead of an on-cooldown buff.)
 		{ id = 12328, note = "Death Wish" },
 		{ id = 1719, note = "Recklessness" },
 	},
@@ -131,10 +133,17 @@ local W_CHARGE = { id = 100, w = 100, opener = true, note = "Opener: free Rage. 
 local W_SHOUT = { id = 25289, w = 92, kind = "buff", ooc = true, dur = 120, note = "Keep Battle Shout up." }
 local W_HS = { id = 25286, w = 20, power = 50, note = "Heroic Strike only with spare Rage." }
 local W_REND = { id = 11574, w = 55, kind = "dot", dur = 21, note = "Keep the bleed up; don't refresh it early." }
+-- Bloodrage costs health, which means more eating between pulls. Starting
+-- cut-offs: only in combat, with Rage under BLOODRAGE_RAGE and health above
+-- BLOODRAGE_HEALTH %. If the game hides your health, it isn't suggested.
+local BLOODRAGE_RAGE, BLOODRAGE_HEALTH = 20, 70
+local W_BLOODRAGE = { id = 2687, w = 95, combat = true, below = BLOODRAGE_RAGE, healthAbove = BLOODRAGE_HEALTH,
+	note = "Bloodrage: only when you're short on Rage (under " .. BLOODRAGE_RAGE .. ") with health to spare (above "
+		.. BLOODRAGE_HEALTH .. "%). It costs health, so it means more eating between pulls." }
 
 P.WARRIOR = {
 	arms = {
-		W_CHARGE, W_SHOUT,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE,
 		{ id = 11585, w = 90, note = "Overpower: only after a dodge, so use it while it's lit." },
 		{ id = 20662, w = 86, note = "Execute: target below 20%." },
 		{ id = 21553, w = 82, note = "Mortal Strike on cooldown; save Rage for it." },
@@ -146,7 +155,7 @@ P.WARRIOR = {
 		{ id = 7373, w = 8, power = 70, note = "Hamstring with lots of spare Rage, to fish for procs." },
 	},
 	fury = {
-		W_CHARGE, W_SHOUT,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE,
 		{ id = 1680, w = 88, note = "Whirlwind whenever it's ready, even in execute range." },
 		{ id = 23894, w = 86, note = "Bloodthirst between Whirlwinds." },
 		{ id = 20662, w = 84, note = "Execute below 20%, without delaying Whirlwind." },
@@ -159,7 +168,7 @@ P.WARRIOR = {
 		{ id = 25286, w = 20, power = 65, note = "Heroic Strike above ~65 Rage." },
 	},
 	protection = {
-		W_CHARGE, W_SHOUT,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE,
 		{ id = 2565, w = 92, note = "Shield Block on cooldown against melee (off the GCD)." },
 		{ id = 23925, w = 88, note = "Shield Slam: save Rage for it." },
 		{ id = 25288, w = 86, note = "Revenge after a block, dodge or parry." },
