@@ -360,10 +360,11 @@ function E.Rebuild()
 	wipe(list)
 	local class = Classify()
 	local spec = ns.GetSpec()
+	E.builtSpec, E.builtClass = spec, class
 	local data, key, default = ns.Priorities.For(class, spec)
 	local nice = SPEC_NAMES[key or ""] or (key and (key:sub(1, 1):upper() .. key:sub(2))) or "?"
 	local cls = class and (class:sub(1, 1) .. class:sub(2):lower()) or "?"
-	specLabel = nice .. " " .. cls .. (default and " (no talent spec yet: default list)" or "")
+	specLabel = nice .. " " .. cls .. (default and " (default)" or "")
 
 	local seen = {}
 	local function add(entry, extra)
@@ -541,8 +542,17 @@ local function Better(a, b)
 end
 
 -- Recompute "now" and the queue. Returns true if what's shown changed.
+local specCheck = 0
 function E.Update()
 	if #list == 0 and #fallback == 0 then E.Rebuild() end
+	-- Talents can load a moment after login (or change): every 2 s, rebuild
+	-- if the spec the list was built for is out of date.
+	local t = GetTime()
+	if t - specCheck > 2 then
+		specCheck = t
+		local _, class = UnitClass("player")
+		if ns.GetSpec() ~= E.builtSpec or class ~= E.builtClass then E.Rebuild() end
+	end
 	local ctx = Context()
 	if ctx.target then ctx.melee = PlayerInMelee(list) end -- (not `and/or`: false must stay false)
 	E.ctx = ctx

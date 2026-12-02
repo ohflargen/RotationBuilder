@@ -117,7 +117,9 @@ local function SetBanner(kind, msg)
 	banner.text:SetText(prefix .. msg)
 end
 
+local glowTarget -- (for the tests)
 local function GlowOn(btn)
+	glowTarget = btn
 	if not btn then
 		glow:Hide()
 		glow.anim:Stop()
@@ -469,6 +471,16 @@ function PUI.Create(parent)
 		PUI.Refresh()
 	end)
 	useBtn:SetPoint("TOPLEFT", 290, -40)
+	useBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Use this one")
+		GameTooltip:AddLine("Pick this rotation by hand: the tracker follows it at every level.", 1, 1, 1, true)
+		if ns.Profiles.AutoEnabled() then
+			GameTooltip:AddLine("This turns Auto-switch by level off. Leave it alone if you want auto-switch to keep choosing for you.", 1, 0.5, 0.25, true)
+		end
+		GameTooltip:Show()
+	end)
+	useBtn:SetScript("OnLeave", GameTooltip_Hide)
 	useNote = Text(g3, "GameFontDisableSmall", "", 406, -45, 60)
 
 	Rule(panel, RX, -356, RX + RW)
@@ -490,16 +502,16 @@ function PUI.Create(parent)
 		ns.Tracker.UpdateGlow()
 	end)
 	glowCB:SetPoint("LEFT", restartBtn, "RIGHT", 10, 0)
-	styleBtn = MakeButton(g4, "Look: Classic", 96, function()
+	styleBtn = MakeButton(g4, "Mode: Classic", 100, function()
 		ns.Tracker.SetStyle()
 		PUI.Refresh()
 	end)
 	styleBtn:SetPoint("TOPRIGHT", g4, "TOPRIGHT", 0, -40)
 	styleBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Tracker look")
-		GameTooltip:AddLine("Classic: dark backdrop, rotation name, step counter, step numbers and the \"repeats\" line.", 1, 1, 1, true)
-		GameTooltip:AddLine("Minimal: fully transparent, your keybinds under the icons, nothing else.", 1, 1, 1, true)
+		GameTooltip:SetText("Tracker: Classic or Dynamic")
+		GameTooltip:AddLine("Classic: your step-by-step rotation from this window, in the original look (backdrop, name, step counter, step numbers, \"repeats\" line).", 1, 1, 1, true)
+		GameTooltip:AddLine("Dynamic: a built-in priority for your class and spec that reacts to procs, cooldowns and range. Transparent, with your keybinds under the icons.", 1, 1, 1, true)
 		GameTooltip:AddLine("Click to switch. Also /rb style.", 0.6, 0.8, 1, true)
 		GameTooltip:Show()
 	end)
@@ -594,15 +606,20 @@ end
 -- Work out the next step, set the banner, and make that button glow.
 local function GuideNextStep(prof, active)
 	local level = UnitLevel("player")
+	local auto = ns.Profiles.AutoEnabled()
 	local done = {
 		[1] = prof ~= nil,
 		[2] = prof ~= nil and #prof.spells > 0,
-		[3] = prof ~= nil and selected == active,
+		-- Step 3 is done when the tracker will use this rotation: picked by
+		-- hand, or (with auto-switch on) it has a starting level, so
+		-- auto-switch uses it whenever it's the best fit for your level.
+		[3] = prof ~= nil and (selected == active or (auto and prof.minLevel ~= nil)),
 		[4] = (ns.db.hud.shown or (ns.db.hud.glowOnly and ns.db.hud.glowBars ~= false)) and active ~= nil,
 	}
-	-- A profile for a future level counts as set up if auto-switch will pick it later.
-	local waiting = prof and ns.Profiles.AutoEnabled() and prof.minLevel and prof.minLevel > level
-	if waiting then done[3] = true end
+	-- A profile for a future level: auto-switch will pick it later.
+	local waiting = prof and auto and prof.minLevel and prof.minLevel > level
+	-- Auto-switch is on and currently using a different rotation.
+	local otherAuto = prof and auto and prof.minLevel and not waiting and selected ~= active
 	for i = 1, 4 do sec[i]:SetDone(done[i]) end
 
 	if recording then
@@ -628,10 +645,7 @@ local function GuideNextStep(prof, active)
 			GlowOn(recBtn)
 		end
 	elseif not done[3] then
-		if ns.Profiles.AutoEnabled() and prof.minLevel and active then
-			SetBanner("next", string.format("Auto-switch is using |cffffffff%s|r at your level. Click |cffffffffUse this one|r to pick this one by hand instead.", active))
-			GlowOn(useBtn)
-		elseif ns.Profiles.AutoEnabled() then
+		if auto then
 			SetBanner("next", "Step 3. Set |cffffffffStarts at level|r so auto-switch knows when to use this one.")
 			GlowOn(levelBox)
 		else
@@ -644,6 +658,11 @@ local function GuideNextStep(prof, active)
 	elseif not done[4] then
 		SetBanner("next", "Step 4. Click |cffffffffShow tracker|r to put the sequence on screen.")
 		GlowOn(hudBtn)
+	elseif otherAuto then
+		-- Nothing to do: auto-switch is in charge. (Use this one would turn it off.)
+		SetBanner("done", string.format("auto-switch is using |cffffffff%s|r right now: it picks the rotation with the highest starting level you've reached. This one starts at level %d. Nothing to click.",
+			active or "?", prof.minLevel))
+		GlowOn(nil)
 	else
 		local first = prof and prof.spells[1] and ns.SpellName(prof.spells[1]) or "the first spell"
 		SetBanner("done", "go fight! Start with |cffffffff" .. first .. "|r. You can edit anything here any time.")
@@ -745,7 +764,7 @@ function PUI.Refresh()
 	lockCB:SetChecked(ns.db.hud.locked)
 	combatCB:SetChecked(ns.db.hud.combatOnly)
 	glowCB:SetChecked(ns.db.hud.glowBars ~= false)
-	styleBtn:SetText(ns.db.hud.style == "minimal" and "Look: Minimal" or "Look: Classic")
+	styleBtn:SetText(ns.db.hud.style == "minimal" and "Mode: Dynamic" or "Mode: Classic")
 
 	GuideNextStep(prof, active)
 end
@@ -754,6 +773,11 @@ end
 function PUI.BannerText()
 	return banner and banner.text:GetText()
 end
+
+-- (for the tests) select a rotation in the list; which button glows; step 3's button.
+function PUI.Select(name) selected = name; PUI.Refresh() end
+function PUI.GlowTarget() return glowTarget end
+function PUI.UseButton() return useBtn end
 
 -- Called by the tracker for every readable player cast.
 function PUI.OnCast(spellID)

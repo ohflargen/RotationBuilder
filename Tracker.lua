@@ -227,6 +227,14 @@ Tracker.Classic = Classic
 local function Top() return Classic() and -26 or -6 end
 local function Height() return Classic() and (26 + ICON * 1.25 + 34) or (6 + ICON * 1.25 + 20) end
 
+-- Narrowest the HUD may be: classic fits its title and step counter side by side.
+local function MinWidth()
+	if not Classic() then return 60 end
+	local tw = title and title:GetStringWidth() or 0
+	local sw = status and status:GetStringWidth() or 0
+	return math.max(160, (tonumber(tw) or 0) + (tonumber(sw) or 0) + PAD * 3)
+end
+
 local function ApplyBackground(hover)
 	if not hud then return end
 	local a
@@ -715,7 +723,8 @@ function Tracker.Refresh(keep)
 		local loops = classic and Tracker.loopFrom ~= nil
 		local w = chain:SetSpells(Tracker.seq, PAD, Top(), classic and Tracker.loopFrom or nil, Tracker.unknown)
 		for _, n in ipairs(chain.nodes) do n.hint = profile.notes end
-		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), classic and 160 or 60), Height())
+		UpdateStatus() -- (title first: the width depends on it)
+		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), MinWidth()), Height())
 		Render()
 	end
 	ApplyLock()
@@ -733,12 +742,15 @@ end
 -- (for the tests)
 function Tracker.Widgets() return hud, chain, title, status end
 
--- Switch the tracker's look: "classic" or "minimal" (nil = the other one).
+-- Switch the tracker: "classic" = your step-by-step rotation in the
+-- original look; "minimal" = the dynamic priority in the transparent look
+-- (nil = the other one). /rb mode can still mix them.
 function Tracker.SetStyle(style)
 	if style ~= "classic" and style ~= "minimal" then
 		style = Classic() and "minimal" or "classic"
 	end
 	ns.db.hud.style = style
+	ns.db.hud.mode = (style == "classic") and "sequence" or "priority"
 	if hud then
 		ApplyLabels()
 		ApplyBackground()
@@ -999,7 +1011,7 @@ function Tracker.RenderPriority()
 			b:Hide()
 		end
 	end
-	hud:SetSize(math.max(w + px + PAD * 2, Classic() and 160 or 60), Height())
+	hud:SetSize(math.max(w + px + PAD * 2, MinWidth()), Height())
 	Tracker.RenderPotions()
 	Tracker.UpdateGlow()
 end

@@ -109,6 +109,7 @@ function Widget:IsVisible() return self.shown end
 function Widget:SetText(t) self._text = t end
 function Widget:SetColorTexture(r, g, b, a) self._alpha = a end
 function Widget:GetText() return self._text end
+function Widget:GetStringWidth() return #tostring(self._text or "") * 7 end
 function Widget:SetChecked(v) self.checked = v end
 function Widget:GetChecked() return self.checked end
 function Widget:GetWidth() return self.w end
@@ -131,12 +132,12 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "Engine.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "Engine.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
-assert(ns.db.hud.mode == "priority", "dynamic priority is the default")
-ns.db.hud.mode = "sequence" -- the step-by-step tests below; priority mode has its own section
+assert(ns.db.hud.style == "classic" and ns.db.hud.mode == "sequence", "classic step-by-step tracker is the default")
+-- (the dynamic priority has its own section below)
 fire("PLAYER_ENTERING_WORLD")
 print("== level 15 snapshot:", #ns.db.known["Tester-Realm"][15])
 
@@ -284,6 +285,32 @@ ns.Profiles.SetAuto(true)
 level = 16
 print("auto at 16 (Arms):", ns.Profiles.ActiveName())
 assert(ns.Profiles.ActiveName() == "Charge, Rend, Overpower", "level 16: " .. tostring(ns.Profiles.ActiveName()))
+
+-- auto-switch on, looking at a rotation it isn't using right now: nothing
+-- nudges you to "Use this one" (that would turn auto-switch off)
+do
+	local PUI = ns.ProfilesUI
+	PUI.Select("Charge & Rend")
+	assert(PUI.GlowTarget() ~= PUI.UseButton(), "auto on: Use this one must not glow")
+	assert(not PUI.BannerText():find("Use this one"), "auto on: banner doesn't push Use this one: " .. PUI.BannerText())
+	ns.db.hud.shown = true
+	PUI.Refresh()
+	print("BANNER[auto, other rotation]", PUI.BannerText())
+	assert(PUI.BannerText():find("auto%-switch is using") and PUI.GlowTarget() == nil, "explains auto-switch, nothing glows")
+	assert(ns.Profiles.AutoEnabled(), "auto-switch still on")
+	-- a rotation with no starting level: step 3 asks for the level, not Use this one
+	local mine = ns.Profiles.Create("Mine", { 78 })
+	ns.Profiles.Get(mine).minLevel = nil
+	PUI.Select(mine)
+	assert(PUI.BannerText():find("Starts at level") and PUI.GlowTarget() ~= PUI.UseButton(), "no level: set the level")
+	ns.Profiles.Delete(mine)
+	ns.db.hud.shown = false
+	-- auto-switch off: Use this one is the way to pick it
+	ns.Profiles.SetAuto(false)
+	PUI.Select("Charge & Rend")
+	assert(PUI.GlowTarget() == PUI.UseButton(), "auto off: Use this one glows")
+	ns.Profiles.SetAuto(true)
+end
 level = 45
 print("auto at 45 (Arms):", ns.Profiles.ActiveName())
 assert(ns.Profiles.ActiveName() == "Arms: Mortal Strike", "spec-specific at 45")
@@ -454,7 +481,8 @@ assert(at(45, "Affliction") == "DoTs & Wand")
 local miss = ns.Profiles.MissingSpells(ns.Profiles.Get("Affliction: Siphon Life"))
 assert(#miss == 1 and miss[1] == 18265)
 unknown[1316697] = nil; unknown[18265] = nil
-assert(at(45, "Affliction") == "Affliction: Wrack")
+assert(at(51, "Affliction") == "Affliction: Wrack")
+assert(at(45, "Affliction") == "Affliction: Siphon Life", "Wrack waits for level 51")
 IsPlayerSpell = nil
 print("  talent gating ok")
 -- known-only view when the window is closed, all steps when it's open
@@ -824,8 +852,7 @@ print("  dynamic priority ok")
 print("== tracker look")
 do
 	local T = ns.Tracker
-	assert(ns.db.hud.style == "classic", "classic look is the default")
-	-- step-by-step mode with a looping rotation
+	assert(ns.db.hud.style == "classic", "classic is the default")
 	ns.db.hud.mode = "sequence"
 	ns.Profiles.SetAuto(false)
 	ns.Profiles.SetActive("Charge, Rend, Overpower")
@@ -838,37 +865,55 @@ do
 	assert(chain.nodes[1].num:GetText() == 1 and chain.nodes[2].num:GetText() == 2, "classic: step numbers")
 	assert(chain.loopLine:IsShown(), "classic: repeats bracket")
 	assert(hud.bg._alpha and hud.bg._alpha > 0, "classic: backdrop")
+	-- wide enough for the name and the counter side by side
+	assert(hud.w >= title:GetStringWidth() + status:GetStringWidth(), "classic: title fits, width " .. hud.w)
 
-	-- switch to minimal
+	-- switch to dynamic: the priority display in the transparent look
 	assert(T.SetStyle() == "minimal")
-	assert(not title:IsShown() and not status:IsShown(), "minimal: no name / counter")
-	assert(chain.nodes[1].num:GetText() ~= 1, "minimal: no step numbers")
-	assert(not chain.loopLine:IsShown(), "minimal: no repeats bracket")
-	assert(hud.bg._alpha == 0, "minimal: transparent")
+	assert(ns.db.hud.mode == "priority", "dynamic: priority mode")
+	assert(not title:IsShown() and not status:IsShown(), "dynamic: no name / counter")
+	assert(not chain.loopLine:IsShown(), "dynamic: no repeats bracket")
+	assert(hud.bg._alpha == 0, "dynamic: transparent")
 	hud.scripts.OnEnter(hud)
-	assert(hud.bg._alpha > 0, "minimal, unlocked: faint backdrop on mouseover")
+	assert(hud.bg._alpha > 0, "dynamic, unlocked: faint backdrop on mouseover")
 	hud.scripts.OnLeave(hud)
 	assert(hud.bg._alpha == 0)
 
-	-- and back; the place in the rotation is kept
-	T.Reset()
-	cast(100)
-	local step = T.step
+	-- back to classic: your step-by-step rotation again, not the priority
 	assert(T.SetStyle("classic") == "classic")
-	assert(T.step == step, "switching looks keeps your place")
-	assert(title:IsShown() and chain.nodes[1].num:GetText() == 1, "classic again")
+	assert(ns.db.hud.mode == "sequence", "classic: step-by-step mode")
+	assert(title:IsShown() and title:GetText() == "Charge, Rend, Overpower", "classic: your rotation, got " .. tostring(title:GetText()))
+	assert(chain.nodes[1].num:GetText() == 1, "classic: step numbers again")
+	-- re-applying classic mid-rotation keeps your place
+	T.Reset(); cast(100)
+	local step = T.step
+	T.SetStyle("classic")
+	assert(T.step == step, "keeps your place")
 
-	-- priority mode, classic: title shows the spec list
+	-- /rb mode can still mix them: priority in the classic look, title fits
 	ns.db.hud.mode = "priority"
 	T.Refresh()
-	assert(title:IsShown() and title:GetText():find("^Priority: "), "classic priority title, got " .. tostring(title:GetText()))
-	-- /rb style
-	SlashCmdList.ROTATIONBUILDER("style minimal")
-	assert(ns.db.hud.style == "minimal" and not title:IsShown(), "/rb style minimal")
-	SlashCmdList.ROTATIONBUILDER("style")
-	assert(ns.db.hud.style == "classic", "/rb style toggles")
-	T.Toggle()
+	assert(title:GetText():find("^Priority: "), "priority title, got " .. tostring(title:GetText()))
+	assert(not title:GetText():find("no talent spec yet"), "short title")
+	assert(hud.w >= title:GetStringWidth() + status:GetStringWidth(), "priority title fits, width " .. hud.w)
 	ns.db.hud.mode = "sequence"
+	-- /rb style
+	SlashCmdList.ROTATIONBUILDER("style dynamic")
+	assert(ns.db.hud.style == "minimal" and ns.db.hud.mode == "priority" and not title:IsShown(), "/rb style dynamic")
+	SlashCmdList.ROTATIONBUILDER("style")
+	assert(ns.db.hud.style == "classic" and ns.db.hud.mode == "sequence", "/rb style toggles back")
+	T.Toggle()
+
+	-- the engine notices talents that load (or change) after it was built
+	local E = ns.Engine
+	C_SpecializationInfo.GetSpecializationInfo = function() return 1, "No spec" end
+	E.Rebuild()
+	assert(E.SpecLabel():find("default"), "no spec yet: default list")
+	C_SpecializationInfo.GetSpecializationInfo = function() return 73, "Protection" end
+	now = now + 3; E.Update()
+	assert(E.SpecLabel():find("Protection"), "spec picked up later, got " .. E.SpecLabel())
+	C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms" end
+	now = now + 3; E.Update()
 end
 print("  tracker look ok")
 
@@ -901,4 +946,89 @@ ns.Tracker.ApplyLock()
 assert(clicks == true, "unlocked icons: clicks on")
 W.SetMouseMotionEnabled, W.SetMouseClickEnabled = nil, nil
 print("  tooltips ok")
+
+-- talent reminder: the next pick of the Icy Veins Affliction leveling build
+print("== talent reminder")
+do
+	local TL = ns.Talents
+	local tabs = {
+		{ "Improved Life Tap", "Suppression", "Improved Corruption", "Grim Reach", "Improved Drains",
+			"Improved Bane of Agony", "Fel Concentration", "Amplify Curse", "Pandemic", "Malevolence",
+			"Nightfall", "Siphon Life", "Soul Siphon", "Shadowy Mastery", "Wrack" }, -- client spelling differs on purpose
+		{ "Demonic Embrace", "Demonic Aegis", "Fel Vitality", "Demonic Sacrifice" },
+		{ "Conflagrate" },
+	}
+	local ranks = {}
+	local function set(name, r) ranks[name] = r end
+	GetNumTalentTabs = function() return #tabs end
+	GetNumTalents = function(t) return #tabs[t] end
+	GetTalentInfo = function(t, i) local n = tabs[t][i]; return n, "icon", 1, 1, ranks[n] or 0, 5 end
+	local unspent = 1
+	UnitCharacterPoints = function() return unspent end
+	ns.db.settings.talentReminder = nil
+
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	assert(TL.Next() == nil and TL.NoteText() == nil, "no plan for warriors (yet)")
+	UnitClass = function() return "Warlock", "WARLOCK" end
+
+	local n = TL.Next()
+	assert(n.name == "Suppression" and n.rank == 1 and n.target == 4 and n.level == 10, "first point: Suppression at 10")
+	assert(TL.NoteText():find("Talent point: .*Suppression.* 1/4"), TL.NoteText())
+	set("Suppression", 4); set("Improved Corruption", 5); set("Grim Reach", 1)
+	set("Improved Bane of Agony", 2); set("Pandemic", 1)
+	n = TL.Next()
+	assert(n.name == "Pandemic" and n.rank == 2 and n.level == 23, "Pandemic 2/3 at level 23, got " .. n.name .. " " .. n.level)
+	set("Pandemic", 3); set("Nightfall", 2); set("Malevolence", 3); set("Siphon Life", 1)
+	n = TL.Next(); assert(n.name == "Demonic Embrace" and n.level == 31, "Demonology detour at 31")
+	set("Demonic Embrace", 5); set("Demonic Aegis", 2); set("Fel Vitality", 3); set("Demonic Sacrifice", 1)
+	n = TL.Next(); assert(n.name == "Malevolence" and n.rank == 4 and n.level == 42, "Malevolence 4/5 at 42, got " .. n.level)
+	set("Malevolence", 5); set("Improved Life Tap", 1)
+	n = TL.Next(); assert(n.name == "Grim Reach" and n.rank == 2 and n.level == 45, "Grim Reach 2/2 at 45")
+	set("Grim Reach", 2)
+	n = TL.Next(); assert(n.name == "Shadowy Mastery" and n.level == 46, "fuzzy name match finds Shadow Mastery")
+	set("Shadowy Mastery", 5)
+	n = TL.Next(); assert(n.name == "Wrack" and n.level == 51, "Wrack at 51")
+	-- no point to spend: hidden, except on the talent window
+	unspent = 0
+	assert(TL.NoteText() == nil, "nothing to spend: hidden")
+	TalentFrame = CreateFrame("Frame"); TalentFrame:Show()
+	assert(TL.NoteText():find("Next talent %(level 51%)"), TL.NoteText())
+	TalentFrame:Hide()
+	-- in combat: hidden even with a point to spend
+	unspent = 1
+	TL.Update(); assert(RotationBuilderTalentNote:IsShown(), "shown with a point to spend")
+	fire("PLAYER_REGEN_DISABLED"); assert(not RotationBuilderTalentNote:IsShown(), "hidden in combat")
+	fire("PLAYER_REGEN_ENABLED"); assert(RotationBuilderTalentNote:IsShown(), "back after combat")
+	-- another build: stay quiet
+	set("Conflagrate", 1)
+	assert(TL.Next().offPlan and TL.NoteText() == nil, "off-plan: hidden")
+	set("Conflagrate", 0)
+	-- /rb talents turns it off and on
+	SlashCmdList.ROTATIONBUILDER("talents")
+	assert(TL.NoteText() == nil and not RotationBuilderTalentNote:IsShown(), "turned off")
+	SlashCmdList.ROTATIONBUILDER("talents")
+	assert(TL.NoteText() ~= nil, "turned back on")
+	-- finished build: nothing to say
+	set("Wrack", 1); set("Improved Life Tap", 2); set("Soul Siphon", 3); set("Improved Drains", 3); set("Fel Concentration", 2)
+	assert(TL.Next() == nil, "build complete")
+	-- client without talent API: silent
+	GetTalentInfo = nil
+	assert(TL.Next() == nil and TL.NoteText() == nil, "no talent API: silent")
+	GetNumTalentTabs, GetNumTalents, UnitCharacterPoints, TalentFrame = nil, nil, nil, nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	print("  talent reminder ok")
+end
+
+-- the Wrack rotation moved from level 40 to 51; unedited copies follow
+do
+	UnitClass = function() return "Warlock", "WARLOCK" end
+	local w = ns.Profiles.Get("Affliction: Wrack")
+	w.minLevel = 40; ns.Presets.Upgrade()
+	assert(w.minLevel == 51, "old suggested level upgraded")
+	w.minLevel = 44; ns.Presets.Upgrade()
+	assert(w.minLevel == 44, "your own level is kept")
+	w.minLevel = 51
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	print("  wrack level upgrade ok")
+end
 print("ALL CHECKS PASSED")

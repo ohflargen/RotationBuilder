@@ -154,12 +154,12 @@ P.WARLOCK = {
 	{
 		name = "Affliction: Siphon Life", minLevel = 30, spec = "Affliction",
 		spells = { AGONY, CORRUPTION, SIPHON_LIFE, SHOOT }, loopFrom = 1,
-		notes = "Siphon Life is an Affliction talent (row 5, about level 30), not a trainer spell. Three DoTs, then wand. Cast Shadow Bolt when Nightfall makes it instant (the tracker won't wait for it).",
+		notes = "Siphon Life is an Affliction talent (row 5, level 30 in the Icy Veins leveling build), not a trainer spell. Three DoTs, then wand. Cast Shadow Bolt when Nightfall makes it instant (the tracker won't wait for it).",
 	},
 	{
-		name = "Affliction: Wrack", minLevel = 40, spec = "Affliction",
+		name = "Affliction: Wrack", minLevel = 51, oldMinLevel = 40, spec = "Affliction",
 		spells = { AGONY, CORRUPTION, SIPHON_LIFE, WRACK }, loopFrom = 1,
-		notes = "Wrack is an Affliction talent (row 7, about level 40). DoTs, then channel Wrack. Break it for instant Nightfall Shadow Bolts and to refresh DoTs on long fights.",
+		notes = "Wrack is an Affliction talent (row 7, level 51 in the Icy Veins leveling build). DoTs, then channel Wrack. Break it for instant Nightfall Shadow Bolts and to refresh DoTs on long fights.",
 	},
 	{
 		name = "Destruction: Incinerate", minLevel = 40, spec = "Destruction",
@@ -284,6 +284,10 @@ function P.Upgrade()
 	end
 	for _, def in ipairs(list) do
 		local prof = ns.Profiles.Get(def.name)
+		if prof and prof.preset and def.oldMinLevel and prof.minLevel == def.oldMinLevel then
+			prof.minLevel = def.minLevel -- the old suggested level, never changed by you
+			n = n + 1
+		end
 		if prof and prof.preset then
 			local expect = Installed(def.spells)
 			local same = Matches(prof, expect)
