@@ -103,16 +103,102 @@ P.WARRIOR = {
 		notes = "Defensive Stance with a shield. Shield Block makes you block, which lights up Revenge: block, Revenge, Rend, Sunder, then Heroic Strike with spare Rage. Thunder Clap for packs, Demoralizing Shout on hard hitters." .. BR_NOTE,
 	},
 	{
-		name = "Prot: Concussion Blow", minLevel = 30, spec = "Protection",
+		name = "Prot: Concussion Blow", minLevel = 33, oldMinLevel = 30, spec = "Protection",
 		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
 		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE } },
-		notes = "Concussion Blow is a Protection talent. Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage." .. BR_NOTE,
+		notes = "Concussion Blow is a Protection talent (level 33 in the Icy Veins leveling build). Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage." .. BR_NOTE,
 	},
 	{
 		name = "Prot: Shield Slam", minLevel = 40, spec = "Protection",
 		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
 		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
 		notes = "Shield Slam is a Protection talent: save Rage for it. Shield Block, Shield Slam, Revenge, Rend, Sunder Armor, Heroic Strike only with extra Rage. Thunder Clap for packs." .. BR_NOTE,
+	},
+}
+
+-- Paladin: built from the Icy Veins "WoW Forever" Retribution and Protection
+-- priorities (via ClassCodex) and their leveling talent builds: Seal of
+-- Command at 22 (Ret), Holy Shield at 42 (Prot). Trainer levels are the
+-- classic ones; auto-switch only picks a rotation once you know its spells,
+-- so a level that's off here just delays the switch.
+-- The tracker skips a Seal, Blessing or Righteous Fury while it's up,
+-- Exorcism and Holy Wrath unless the target is Undead or a Demon, and
+-- Hammer of Wrath above 20% health. Auto attack does most of the damage in
+-- between.
+-- Icy Veins' leveling builds put the first 12 points in Retribution (Prot and
+-- Holy too), so the game reads a Prot paladin as Protection from about 33.
+-- HOLY_STRIKE: the strike both Icy Veins lists say to use on cooldown (spell
+-- 10333 there). In game it's Holy Strike, learned around level 6 (not yet
+-- confirmed that 10333 is its ID here); `optional`, so it shows up once you
+-- have it and never holds back auto-switch.
+-- Blessings, Auras and Righteous Fury aren't steps: they last 5 to 60
+-- minutes (or until changed), so the tracker's watch row (Watch.lua) shows
+-- them above the rotation instead.
+-- Seal of the Crusader opener (Icy Veins Ret: "Judgement with Seal of the
+-- Crusader to apply the debuff if it is missing, then switch seals"): Judging
+-- it puts Judgement of the Crusader on the target, which makes it take more
+-- Holy damage (your Seal of Righteousness/Command hits and Judgements). Once
+-- per fight, in the opener; then the main Seal and Judgement on cooldown.
+local SEAL_RIGHT, SEAL_COMMAND, SEAL_CRUSADER, JUDGEMENT = 21084, 20375, 21082, 20271
+local BLESSING_MIGHT, RIGHTEOUS_FURY = 19740, 25780 -- (only in `old` lists now)
+local EXORCISM, CONSECRATION, HAMMER_WRATH = 879, 26573, 24275
+local HOLY_WRATH, HOLY_SHIELD, HOLY_STRIKE = 2812, 20925, 10333
+
+local CRUSADER_NOTE = " Opener: Seal of the Crusader, then Judgement puts Judgement of the Crusader on the target (it takes more Holy damage), then switch to your main Seal."
+local WATCH_NOTE = " Your Blessing and Aura are in the small row above the rotation: they glow when one is missing."
+
+P.PALADIN = {
+	{
+		name = "Seal & Swing", minLevel = 1,
+		spells = { SEAL_RIGHT }, loopFrom = 1,
+		notes = "Seal of Righteousness, then auto attack. The tracker skips the Seal while it's on.",
+	},
+	{
+		name = "Seal & Judgement", minLevel = 4,
+		spells = { SEAL_RIGHT, JUDGEMENT }, loopFrom = 1,
+		old = { { BLESSING_MIGHT, SEAL_RIGHT, JUDGEMENT } },
+		notes = "Seal of Righteousness (skipped while it's up), then Judgement on cooldown. If Judgement uses up your Seal, the Seal comes straight back." .. WATCH_NOTE,
+	},
+	{
+		name = "Crusader & Righteousness", minLevel = 6,
+		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT }, loopFrom = 3,
+		optional = { HOLY_STRIKE },
+		notes = "Seal of Righteousness up, Holy Strike and Judgement on cooldown, auto attack between." .. CRUSADER_NOTE .. WATCH_NOTE,
+	},
+	{
+		name = "Judgement & Exorcism", minLevel = 20,
+		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM }, loopFrom = 3,
+		optional = { HOLY_STRIKE, CONSECRATION },
+		old = { { BLESSING_MIGHT, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		notes = "Seal of Righteousness up, Holy Strike and Judgement on cooldown, Consecration as Mana allows. Exorcism only shows against Undead and Demons." .. CRUSADER_NOTE,
+	},
+	{
+		name = "Ret: Seal of Command", minLevel = 22, spec = "Retribution",
+		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_COMMAND, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM }, loopFrom = 3,
+		optional = { HOLY_STRIKE, CONSECRATION },
+		old = { { BLESSING_MIGHT, SEAL_COMMAND, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		notes = "Seal of Command is a Retribution talent (level 22 in the Icy Veins leveling build) and replaces Righteousness. Holy Strike, Judgement and Consecration on cooldown; Exorcism against Undead and Demons. A slow two-hander suits Seal of Command best." .. CRUSADER_NOTE,
+	},
+	{
+		name = "Ret: Hammer of Wrath", minLevel = 44, spec = "Retribution",
+		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_COMMAND, HAMMER_WRATH, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH }, loopFrom = 3,
+		optional = { HOLY_STRIKE, CONSECRATION, HOLY_WRATH },
+		old = { { BLESSING_MIGHT, SEAL_COMMAND, HAMMER_WRATH, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, HOLY_STRIKE } },
+		notes = "Hammer of Wrath shows up once the target is below 20% health. Holy Strike, Judgement and Consecration on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons." .. CRUSADER_NOTE,
+	},
+	{
+		name = "Prot: Consecration", minLevel = 33, spec = "Protection",
+		spells = { SEAL_RIGHT, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM }, loopFrom = 1,
+		optional = { CONSECRATION, HOLY_STRIKE },
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		notes = "Keep Consecration down as much as your Mana allows, Judgement as often as possible, Holy Strike on cooldown, Exorcism against Undead and Demons. Pull several mobs and let Consecration hold them. Righteous Fury is in the watch row above the rotation: keep it on while tanking.",
+	},
+	{
+		name = "Prot: Holy Shield", minLevel = 42, spec = "Protection",
+		spells = { SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM, HOLY_WRATH }, loopFrom = 1,
+		optional = { CONSECRATION, HOLY_WRATH, HOLY_STRIKE },
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, HOLY_STRIKE } },
+		notes = "Holy Shield is a Protection talent (level 42 in the Icy Veins leveling build): keep it up as much as possible. Consecration and Judgement as Mana allows, Holy Strike on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons. Righteous Fury is in the watch row: keep it on while tanking.",
 	},
 }
 

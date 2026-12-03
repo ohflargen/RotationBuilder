@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.14.0"
+ns.VERSION = "0.15.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -245,7 +245,7 @@ local HELP = {
 	"|cffffff00/rb potions|r - toggle the low health / mana potion reminder",
 	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
 	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
-	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (warlocks: Icy Veins Affliction leveling build)",
+	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (warlocks: Icy Veins Affliction leveling build). /rb talents debug: what the game reports",
 	"|cffffff00/rb style [classic|dynamic]|r - switch the tracker: classic (your step-by-step rotation, original look) or dynamic (reactive priority, transparent with keybinds)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
@@ -253,6 +253,7 @@ local HELP = {
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
 	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
+	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
 	"|cffffff00/rb last|r - detailed report of your last pull",
 	"|cffffff00/rb status|r - which data sources this client allows",
 	"|cffffff00/rb dmdump|r - show raw data from Blizzard's damage meter (for troubleshooting)",
@@ -304,7 +305,7 @@ local function HandleSlash(msg)
 			or "|cffffd100dynamic|r (priority that reacts to procs and cooldowns: transparent, keybinds)")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "talents" then
-		ns.Talents.Toggle()
+		if rest:lower() == "debug" then ns.Talents.Debug() else ns.Talents.Toggle() end
 	elseif cmd == "queue" then
 		local n = tonumber(rest)
 		if n and n >= 0 and n <= 5 then ns.db.hud.queue = math.floor(n); ns.Tracker.Refresh() end
@@ -339,6 +340,22 @@ local function HandleSlash(msg)
 		local arg = rest:lower()
 		local level = (arg == "all") and "all" or tonumber(arg) or UnitLevel("player")
 		ns.UI.ShowCompare(level)
+	elseif cmd == "ab" or cmd == "test" then
+		local a, b = rest:match("^(.-)%s+[vV][sS]%.?%s+(.+)$")
+		if rest:lower() == "stop" then
+			if ns.AB.Stop() then ns.Print("Head-to-head test stopped. Results: /rb ab") else ns.Print("No head-to-head test running.") end
+		elseif a then
+			local ok, err = ns.AB.Start(a, b)
+			if ok then
+				local t = ns.AB.Test()
+				ns.Print(string.format("Head-to-head: |cffffd100%s|r vs |cffffd100%s|r. The tracker alternates them each pull, starting with %s. Fight one similar mob at a time.", t.a, t.b, t.a))
+			else
+				ns.Print(err)
+			end
+		elseif rest ~= "" then
+			ns.Print("Use: /rb ab <rotation A> vs <rotation B>   (e.g. /rb ab Seal & Judgement vs Crusader & Righteousness)")
+		end
+		if rest == "" or rest:lower() == "stop" then ns.UI.ShowHeadToHead() end
 	elseif cmd == "last" then
 		ns.UI.Show(ns.LastPullReport())
 	elseif cmd == "status" then

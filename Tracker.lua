@@ -223,16 +223,26 @@ local ICON, GAP, PAD, POTION = 36, 14, 10, 30
 local function Classic() return ns.db.hud.style ~= "minimal" end
 Tracker.Classic = Classic
 
+-- The watch row (long buffs, Watch.lua) sits above the rotation when you
+-- know any of them.
+local WATCH, WGAP = 22, 6
+local watchItems, watchIcons, watchTicker = {}, {}, nil
+-- Height the watch row adds inside the HUD (classic only: the minimal look
+-- puts it just above the HUD's top edge).
+local function WatchRow() return (#watchItems > 0 and ns.db.hud.style ~= "minimal") and (WATCH + 8) or 0 end
+local function WatchWidth() return #watchItems > 0 and (#watchItems * (WATCH + WGAP) - WGAP) or 0 end
+
 -- Icons start this far below the top edge (classic leaves a title row).
-local function Top() return Classic() and -26 or -6 end
-local function Height() return Classic() and (26 + ICON * 1.25 + 34) or (6 + ICON * 1.25 + 20) end
+local function Top() return (Classic() and -26 or -6) - WatchRow() end
+local function Height() return (Classic() and (26 + ICON * 1.25 + 34) or (6 + ICON * 1.25 + 20)) + WatchRow() end
 
 -- Narrowest the HUD may be: classic fits its title and step counter side by side.
 local function MinWidth()
-	if not Classic() then return 60 end
+	local ww = WatchWidth() + PAD * 2
+	if not Classic() then return math.max(60, ww) end
 	local tw = title and title:GetStringWidth() or 0
 	local sw = status and status:GetStringWidth() or 0
-	return math.max(160, (tonumber(tw) or 0) + (tonumber(sw) or 0) + PAD * 3)
+	return math.max(160, ww, (tonumber(tw) or 0) + (tonumber(sw) or 0) + PAD * 3)
 end
 
 local function ApplyBackground(hover)
@@ -321,7 +331,10 @@ local function ApplyLock()
 	local locked = ns.db.hud.locked
 	hud:EnableMouse(not locked)
 	ApplyBackground()
-	for _, n in ipairs(chain.nodes) do
+	local all = {}
+	for _, n in ipairs(chain.nodes) do all[#all + 1] = n end
+	for _, n in ipairs(watchIcons) do all[#all + 1] = n end
+	for _, n in ipairs(all) do
 		-- Locked: clicks go through to the world, but hovering still shows
 		-- the spell tooltip (where the client can split the two).
 		if locked and n.SetMouseClickEnabled and n.SetMouseMotionEnabled then
@@ -336,6 +349,110 @@ local function ApplyLock()
 end
 Tracker.ApplyLock = ApplyLock
 
+---------------------------------------------------------------------------
+-- Watch row: long buffs (Watch.lua) above the rotation
+---------------------------------------------------------------------------
+
+local WATCH_STATE_TEXT = {
+	missing = "Missing: cast it before your next pull.",
+	low = "About to run out: recast it before your next pull.",
+	up = "Up.",
+	unknown = "The game hides your buffs from addons right now.",
+}
+
+local function WatchIcon(i)
+	local b = watchIcons[i]
+	if b then return b end
+	b = CreateFrame("Button", nil, hud)
+	b:SetSize(WATCH, WATCH)
+	b:SetFrameLevel(hud:GetFrameLevel() + 2)
+	b.ring = b:CreateTexture(nil, "BACKGROUND")
+	b.ring:SetSize(WATCH + 4, WATCH + 4)
+	b.ring:SetPoint("CENTER")
+	AddCircleMask(b, b.ring)
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetSize(WATCH - 2, WATCH - 2)
+	b.icon:SetPoint("CENTER")
+	AddCircleMask(b, b.icon)
+	b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	b.time:SetPoint("BOTTOM", b, "BOTTOM", 0, -2)
+	b.pulse = b.ring:CreateAnimationGroup()
+	b.pulse:SetLooping("BOUNCE")
+	local a = b.pulse:CreateAnimation("Alpha")
+	a:SetFromAlpha(1)
+	a:SetToAlpha(0.3)
+	a:SetDuration(0.6)
+	b:SetScript("OnEnter", function(self)
+		if not self.spellID then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		ns.SetStepTooltip(GameTooltip, self.spellID)
+		GameTooltip:AddLine("Watched buff (not a rotation step). " .. (WATCH_STATE_TEXT[self.state] or ""), 0.6, 0.8, 1, true)
+		if self.note then GameTooltip:AddLine(self.note, 0.6, 0.8, 1, true) end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	watchIcons[i] = b
+	return b
+end
+
+-- Redraw the watch icons' states (missing / about to run out / up).
+function Tracker.UpdateWatch()
+	if not hud or not ns.Watch then return end
+	for i, item in ipairs(watchItems) do
+		local b = watchIcons[i]
+		local state, id, left = ns.Watch.State(item)
+		b.state, b.spellID, b.note = state, id, item.entry.note
+		b.icon:SetTexture(ns.SpellIcon(id))
+		b.time:SetText(state == "missing" and "!" or ns.Watch.FormatLeft(left))
+		if state == "missing" or state == "low" then
+			if state == "missing" then b.ring:SetColorTexture(1, 0.35, 0.1, 1) else b.ring:SetColorTexture(1, 0.82, 0, 1) end
+			b.ring:Show()
+			b.pulse:Play()
+			b.icon:SetDesaturated(false)
+			b:SetAlpha(1)
+		else
+			b.ring:Hide()
+			b.pulse:Stop()
+			b.icon:SetDesaturated(false)
+			b:SetAlpha(state == "up" and 0.5 or 0.8)
+		end
+	end
+end
+
+-- Right-justify the watch icons over the spells: `right` is the x of the
+-- last spell's right edge. Minimal look: just above the HUD's top edge;
+-- classic: in their own row under the title.
+local function PlaceWatch(right)
+	local y = Classic() and -24 or (WATCH + 8)
+	right = math.max(right or 0, PAD + WatchWidth())
+	local n = #watchItems
+	for i = 1, n do
+		local b = watchIcons[i]
+		b:ClearAllPoints()
+		b:SetPoint("TOPRIGHT", hud, "TOPLEFT", right - (n - i) * (WATCH + WGAP), y)
+	end
+end
+
+-- Which buffs to watch. Call before sizing the HUD.
+local function LayoutWatch()
+	watchItems = ns.Watch and ns.Watch.Entries() or {}
+	for i = 1, #watchItems do WatchIcon(i):Show() end
+	for i = #watchItems + 1, #watchIcons do watchIcons[i]:Hide() end
+	PlaceWatch()
+	Tracker.UpdateWatch()
+	-- Recount the time left once a second while it's on screen.
+	if not watchTicker then
+		watchTicker = CreateFrame("Frame", nil, hud)
+		local acc = 0
+		watchTicker:SetScript("OnUpdate", function(_, dt)
+			acc = acc + dt
+			if acc >= 1 then acc = 0; Tracker.UpdateWatch() end
+		end)
+	end
+end
+Tracker.LayoutWatch = LayoutWatch
+function Tracker._Watch() return watchItems, watchIcons end -- (for the tests)
+
 -- The steps the tracker shows. With the RotationBuilder window open you see
 -- every step (unusable ones dimmed and skipped); with it closed, only the
 -- spells you know and the items you carry.
@@ -346,7 +463,9 @@ local function BuildView(profile)
 	local full = ns.UI and ns.UI.IsOpen and ns.UI.IsOpen()
 	for i, id in ipairs(profile and profile.spells or {}) do
 		local known = ns.Profiles.Knows(id)
-		if full or known then
+		-- Long buffs (Blessings, Auras, ...) live in the watch row instead.
+		local watched = ns.Watch and ns.Watch.IsWatched(id)
+		if (full or known) and not watched then
 			seq[#seq + 1] = id
 			map[#seq] = i
 			unknown[#seq] = not known or nil
@@ -574,7 +693,11 @@ Tracker.OnCooldown = OnCooldown
 
 -- Self buffs: skipped while you already have them (Battle Shout lasts two
 -- minutes, so it isn't re-cast every pull).
-local SELF_BUFFS = { 6673, 13165 } -- Battle Shout, Aspect of the Hawk
+local SELF_BUFFS = {
+	6673, 13165,                -- Battle Shout, Aspect of the Hawk
+	21084, 20375, 21082,        -- Seal of Righteousness / Command / the Crusader
+	19740, 25780,               -- Blessing of Might, Righteous Fury
+}
 local buffNames
 
 local function BuffUp(id)
@@ -605,6 +728,28 @@ local function BuffUp(id)
 end
 Tracker.BuffUp = BuffUp
 
+-- Spells that only work on some creature types (Exorcism, Holy Wrath: Undead
+-- and Demons). Skipped against anything else; shown when the type can't be read.
+local CREATURE_ONLY = { [879] = { "Undead", "Demon" }, [2812] = { "Undead", "Demon" } }
+local creatureByName
+
+local function WrongCreature(id)
+	if not id or ns.IsItem(id) then return false end
+	if not creatureByName then
+		creatureByName = {}
+		for sid, types in pairs(CREATURE_ONLY) do creatureByName[ns.SpellName(sid)] = types end
+	end
+	local types = creatureByName[ns.SpellName(id)]
+	if not types or not UnitExists("target") then return false end
+	local ok, ct = pcall(UnitCreatureType, "target")
+	if not ok or not ns.Readable(ct) or type(ct) ~= "string" then return false end
+	for _, t in ipairs(types) do
+		if ct == t then return false end
+	end
+	return true
+end
+Tracker.WrongCreature = WrongCreature
+
 -- Move past steps to skip (not learned, a DoT that's still ticking, or a
 -- proc/stance step that can't be used right now); wrap to the loop start at
 -- the end. Returns "looped" when it wrapped.
@@ -612,6 +757,7 @@ local function Settle()
 	local seq, unknown = Tracker.seq, Tracker.unknown
 	local function skip(i)
 		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or OnCooldown(seq[i])
+			or WrongCreature(seq[i])
 	end
 	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
 	if Tracker.step <= #seq then return end
@@ -619,16 +765,21 @@ local function Settle()
 		Tracker.step = Tracker.loopFrom
 		while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
 		if Tracker.step > #seq then
-			-- Everything is ticking: wait on the first usable repeating step
-			-- (one the game allows right now if there is one).
-			local first
+			-- Everything is ticking or recharging: wait on the first repeating
+			-- step the game allows right now (not a buff that's already up);
+			-- failing that, the one that comes off cooldown soonest.
+			local first, ready, soonest, soonestLeft
 			for i = Tracker.loopFrom, #seq do
-				if not unknown[i] then
+				if not unknown[i] and not WrongCreature(seq[i]) then
 					first = first or i
-					if not NotNow(seq[i]) and not OnCooldown(seq[i]) then first = i; break end
+					if not NotNow(seq[i]) and not BuffUp(seq[i]) then
+						local left = CooldownLeft(seq[i])
+						if left <= WAIT_UNDER then ready = ready or i
+						elseif not soonestLeft or left < soonestLeft then soonest, soonestLeft = i, left end
+					end
 				end
 			end
-			Tracker.step = first or (#seq + 1)
+			Tracker.step = ready or soonest or first or (#seq + 1)
 			if Tracker.step > #seq then Tracker.finished = true; return end
 		end
 		return "looped"
@@ -683,6 +834,7 @@ end
 -- step if it's still the same rotation.
 function Tracker.Refresh(keep)
 	if not hud then CreateHUD() end
+	LayoutWatch()
 	if Priority() then
 		-- Dynamic mode: the engine decides; the step-by-step state is empty
 		-- so the sequence event handlers stay idle.
@@ -722,6 +874,7 @@ function Tracker.Refresh(keep)
 		local classic = Classic()
 		local loops = classic and Tracker.loopFrom ~= nil
 		local w = chain:SetSpells(Tracker.seq, PAD, Top(), classic and Tracker.loopFrom or nil, Tracker.unknown)
+		PlaceWatch(PAD + w)
 		for _, n in ipairs(chain.nodes) do n.hint = profile.notes end
 		UpdateStatus() -- (title first: the width depends on it)
 		hud:SetSize(math.max(w + PAD * 2 + (loops and 50 or 0), MinWidth()), Height())
@@ -974,6 +1127,7 @@ function Tracker.RenderPriority()
 	local px = PotionWidth()
 	local TOP = Top()
 	local w = chain:SetSpells(ids, PAD + px, TOP)
+	PlaceWatch(PAD + px + w)
 	if Classic() then
 		title:SetText("Priority: " .. E.SpecLabel())
 		status:SetText(E.now and "" or "|cffaaaaaawaiting|r")
@@ -1218,6 +1372,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		C_Timer.After(2, Tracker.UpdateKeybinds)
 	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
 		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
+		if event == "UNIT_AURA" and unit == "player" then Tracker.UpdateWatch() end
 		-- Nothing cast yet: re-check from the top, so a step skipped a moment
 		-- ago comes back once it's allowed (switch to Battle Stance and
 		-- Charge reappears; Bloodrage's cooldown runs out).

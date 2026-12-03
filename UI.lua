@@ -102,6 +102,8 @@ local function BuildTestPage(page)
 	b1:SetPoint("TOPLEFT", 0, -78)
 	local b2 = MakeButton(page, "All levels", 90, function() UI.ShowCompare("all") end)
 	b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+	local b3 = MakeButton(page, "Head-to-head", 110, function() UI.ShowHeadToHead() end)
+	b3:SetPoint("LEFT", b2, "RIGHT", 6, 0)
 	local go = MakeButton(page, "Found a winner?  Build a profile  >", 230, function() UI.SelectTab(2) end)
 	go:SetPoint("TOPRIGHT", 0, -78)
 end
@@ -234,6 +236,11 @@ end
 
 function UI.ShowCompare(level)
 	UI.Show(function() return ns.CompareReport(level) end, 1)
+end
+
+-- Head-to-head test results (ABTest.lua); stays current after each pull.
+function UI.ShowHeadToHead()
+	UI.Show(ns.AB.Report, 1)
 end
 
 function UI.ShowProfiles()

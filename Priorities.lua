@@ -43,6 +43,10 @@ local ADDON, ns = ...
 --           re-order the priority mid-fight.
 --   note    tooltip text
 --
+-- Long buffs listed in Watch.lua (Blessings, Auras, armors, Arcane Intellect,
+-- Mark of the Wild, aspects, ...) are dropped from these lists when they're
+-- built: the tracker shows them in its watch row instead.
+--
 -- The tracker also adds, for every class: your racial and class combat
 -- buffs (COMBAT_CDS below) and equipped on-use trinkets at weight 99 in
 -- combat, and the class's auto attack / wand as weight 0, shown only when

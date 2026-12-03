@@ -129,6 +129,9 @@ function P.ForLevel(level)
 end
 
 function P.ActiveName()
+	-- A head-to-head test (ABTest.lua) picks the rotation for each pull.
+	local test = ns.AB and ns.AB.Current()
+	if test then return test end
 	if P.AutoEnabled() then
 		local auto = P.ForLevel(UnitLevel("player"))
 		if auto then return auto end

@@ -370,6 +370,8 @@ function E.Rebuild()
 	local function add(entry, extra)
 		local id, name = Resolve(entry.id)
 		if not id then return end
+		-- Long buffs (Blessings, Auras, armors) are in the watch row instead.
+		if ns.Watch and ns.Watch.IsWatched(id) then return end
 		-- The same spell may appear twice with different conditions (Shadow
 		-- Bolt on a Nightfall proc and as a plain filler), but not as two
 		-- combat buffs, and an entry shared between lists counts once.

@@ -222,6 +222,10 @@ local function StartPull()
 		flags = {},
 		gear = ns.GearSnapshot(),
 	}
+	-- Mana at the pull (mana users), to see what each rotation costs.
+	local mana = UnitPower("player", 0)
+	if Readable(mana) and type(mana) == "number" then cur.manaStart = mana end
+	if ns.AB then ns.AB.TagPull(cur) end
 	UpdatePower()
 end
 
@@ -253,11 +257,19 @@ local function EndPull()
 		capT = round1(p.capT),
 		flags = p.flags,
 		gear = p.gear,
+		ab = p.ab, arm = p.arm, -- head-to-head test (ABTest.lua)
 	}
+	if p.manaStart then
+		local mana = UnitPower("player", 0)
+		if Readable(mana) and type(mana) == "number" and p.manaStart - mana >= 0 then
+			saved.manaUsed = p.manaStart - mana -- (less whatever regenerated during the fight)
+		end
+	end
 
 	local pulls = ns.db.pulls
 	pulls[#pulls + 1] = saved
 	while #pulls > settings.maxPulls do table.remove(pulls, 1) end
+	if ns.AB then ns.AB.PullSaved(saved) end
 
 	-- Give the damage meter a moment to close the session, then read it.
 	C_Timer.After(1, function()

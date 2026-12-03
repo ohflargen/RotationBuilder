@@ -63,7 +63,12 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life",
 	[25296] = "Aspect of the Hawk", [14325] = "Hunter's Mark", [25295] = "Serpent Sting", [14287] = "Arcane Shot",
 	[25294] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap",
-	[75] = "Auto Shot" }
+	[75] = "Auto Shot",
+	-- paladin (seals / blessings / Exorcism are looked up early by the tracker)
+	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
+	[19740] = "Blessing of Might", [25780] = "Righteous Fury", [879] = "Exorcism", [2812] = "Holy Wrath",
+	[20271] = "Judgement", [26573] = "Consecration", [24275] = "Hammer of Wrath", [20925] = "Holy Shield",
+	[10333] = "Holy Strike", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -132,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Recorder.lua", "Analyzer.lua", "Tracker.lua", "Engine.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -629,6 +634,228 @@ mockSpec = "Arms"
 function UnitClass() return "Warrior", "WARRIOR" end
 print("  hunter ok")
 
+------------------------------------------------------------------ paladin
+print("== paladin")
+do
+	function UnitClass() return "Paladin", "PALADIN" end
+	local pa, ps, pm = ns.Presets.Install()
+	print("paladin added", pa, "missing", table.concat(pm, ","))
+	assert(pa == 8 and #pm == 0, "8 paladin presets")
+	for _, def in ipairs(ns.Presets.PALADIN) do
+		for _, id in ipairs(def.spells) do
+			assert(not ns.Watch.IsWatched(id), def.name .. ": long buffs aren't steps")
+		end
+	end
+	local knows = {}
+	IsPlayerSpell = function(id) return knows[id] or false end
+	ns.knownByName = nil; known = {}
+	ns.Profiles.SetAuto(true)
+	local function at(lvl, spec) level = lvl; mockSpec = spec; return ns.Profiles.ActiveName() end
+	knows[21084] = true
+	assert(at(2, "No spec") == "Seal & Swing")
+	knows[19740], knows[20271] = true, true
+	assert(at(5, "No spec") == "Seal & Judgement")
+	assert(at(8, "No spec") == "Seal & Judgement", "no Seal of the Crusader yet")
+	knows[21082] = true
+	assert(at(6, "No spec") == "Crusader & Righteousness", "Holy Strike is optional, got " .. tostring(at(6, "No spec")))
+	knows[879] = true -- Exorcism; Consecration and Holy Strike are optional
+	assert(at(20, "Retribution") == "Judgement & Exorcism", "optional steps don't block, got " .. tostring(at(20, "Retribution")))
+	assert(at(24, "Retribution") == "Judgement & Exorcism", "Ret without the Seal of Command talent stays put")
+	knows[20375] = true
+	assert(at(24, "Retribution") == "Ret: Seal of Command")
+	knows[24275] = true
+	assert(at(46, "Retribution") == "Ret: Hammer of Wrath")
+	knows[25780] = true
+	assert(at(30, "Protection") == "Judgement & Exorcism", "Prot rotations start at 33")
+	assert(at(35, "Protection") == "Prot: Consecration")
+	assert(at(42, "Protection") == "Prot: Consecration", "no Holy Shield talent yet")
+	knows[20925] = true
+	assert(at(42, "Protection") == "Prot: Holy Shield")
+	print("  auto-switch ok")
+
+	-- an installed older copy (Blessing of Might as a step) is brought up to date
+	local sj = ns.Profiles.Get("Seal & Judgement")
+	wipe(sj.spells); for _, id in ipairs({ 19740, 21084, 20271 }) do sj.spells[#sj.spells + 1] = id end
+	assert(ns.Presets.Upgrade() >= 1 and #sj.spells == 2 and sj.spells[1] == 21084, "Blessing step removed")
+
+	-- tracker: Crusader opener, Seals skipped while up, Exorcism only on
+	-- Undead/Demons, and with everything recharging it waits on what's ready soonest
+	local T = ns.Tracker
+	local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+	for id in pairs({ [26573] = 1, [10333] = 1, [2812] = 1 }) do knows[id] = true end
+	ns.knownByName = nil
+	mockSpec = "Retribution"
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive("Ret: Hammer of Wrath")
+	ns.db.hud.shown = true; ns.db.hud.combatOnly = false
+	if ns.UI.IsOpen() then ns.UI.Toggle() end
+	local buffs, cds = {}, {}
+	local oldAura = UnitAura
+	UnitAura = function(u, i, f) if u == "player" then return buffs[i] end return oldAura(u, i, f) end
+	C_Spell.IsSpellUsable = function(name) if name == "Hammer of Wrath" then return false, false end return true, false end
+	C_Spell.GetSpellCooldown = function(name)
+		local c = cds[name]
+		return c and { startTime = c[1], duration = c[2] } or { startTime = 0, duration = 0 }
+	end
+	mockTarget, mockCreature = true, "Beast"
+	T.Reset()
+	for _, id in ipairs(T.seq) do assert(id ~= 19740 and id ~= 25780, "no Blessing / Righteous Fury steps") end
+	assert(T.seq[T.step] == 21082, "Seal of the Crusader first, got " .. tostring(T.seq[T.step]))
+	buffs = { "Seal of the Crusader" }
+	T.Reset()
+	assert(T.seq[T.step] == 20271, "Crusader up: Judgement, got " .. tostring(T.seq[T.step]))
+	buffs = {} -- Judgement used up the Seal
+	cast(20271); cds["Judgement"] = { now, 10 }
+	assert(T.seq[T.step] == 20375, "then Seal of Command, got " .. tostring(T.seq[T.step]))
+	buffs = { "Seal of Command" }
+	cast(20375)
+	assert(T.seq[T.step] == 10333, "Hammer not usable: Holy Strike, got " .. tostring(T.seq[T.step]))
+	cast(10333); cds["Holy Strike"] = { now, 6 }
+	assert(T.seq[T.step] == 26573, "Judgement recharging: Consecration, got " .. tostring(T.seq[T.step]))
+	cds["Consecration"] = { now, 8 }; cast(26573)
+	assert(T.seq[T.step] == 10333, "Exorcism/Holy Wrath skipped on a Beast; all recharging: the soonest (6 s), got " .. tostring(T.seq[T.step]))
+	assert(T.loopFrom and T.seq[T.loopFrom] == 20375, "the Crusader opener doesn't repeat")
+	assert(T.WrongCreature(879))
+	mockCreature = "Undead"
+	assert(not T.WrongCreature(879), "Undead: Exorcism shows")
+	mockCreature = "Humanoid"
+	C_Spell.IsSpellUsable, C_Spell.GetSpellCooldown = nil, nil
+	print("  tracker skips ok")
+
+	-- watch row: Blessing and Aura (Righteous Fury only for Protection)
+	local W = ns.Watch
+	assert(W.IsWatched(19740) and W.IsWatched(19742) and W.IsWatched(465) and W.IsWatched(25780))
+	assert(not W.IsWatched(20271) and not W.IsWatched(21084), "Judgement and Seals stay in the rotation")
+	knows[465] = true; ns.knownByName = nil
+	local items = W.Entries()
+	assert(#items == 2 and items[1].id == 19740 and items[2].id == 465, "Ret: Blessing + Aura, got " .. #items)
+	mockSpec = "Protection"
+	assert(#W.Entries() == 3, "Prot also watches Righteous Fury")
+	mockSpec = "Retribution"
+	buffs = {}
+	assert(W.State(items[1]) == "missing")
+	buffs = { "Blessing of Wisdom" }
+	local st, id = W.State(items[1])
+	assert(st == "up" and id == 19742, "any of your Blessings counts, got " .. tostring(st))
+	UnitAura = function(u, i)
+		if u == "player" and i == 1 then return "Devotion Aura", nil, nil, nil, nil, now + 30 end
+	end
+	local st2, _, left = W.State(items[2])
+	assert(st2 == "low" and left == 30 and W.FormatLeft(left) == "30s", "about to run out")
+	assert(W.FormatLeft(1800) == "30m" and W.FormatLeft(3600) == "1h")
+	UnitAura = function() error("hidden") end
+	assert(W.State(items[2]) == "low", "hidden: the last thing we saw")
+	UnitAura = function(u, i, f) if u == "player" then return buffs[i] end return oldAura(u, i, f) end
+	buffs = {}
+	T.Refresh()
+	local wItems, wIcons = T._Watch()
+	assert(#wItems == 2 and wIcons[1].state == "missing" and wIcons[1].shown, "watch icons drawn")
+	assert(wIcons[1].time:GetText() == "!", "missing shows !")
+	local hud = T.Widgets()
+	assert(hud.h > 26 + 36 * 1.25 + 34, "HUD taller with the watch row")
+	UnitAura = oldAura
+	mockTarget = false
+	print("  watch row ok")
+
+	-- talent plan: Prot and Holy share their first 12 points (all Retribution)
+	local TL = ns.Talents
+	local ranks = {}
+	local talentNames = { "Benediction", "Conviction", "Improved Judgement", "Pursuit of Justice", "Deflection",
+		"Seal of Command", "Redoubt", "Precision", "Spiritual Focus" }
+	GetNumTalentTabs = function() return 1 end
+	GetNumTalents = function() return #talentNames end
+	GetTalentInfo = function(_, i) local n = talentNames[i]; return n, "icon", 1, 1, ranks[n] or 0, 5 end
+	UnitCharacterPoints = function() return 1 end
+	mockSpec = "No spec"
+	local n = TL.Next()
+	assert(n.plan == "Retribution" and n.name == "Deflection", "nothing spent: class default (Ret), got " .. n.plan)
+	ranks.Benediction = 5; ranks.Conviction = 1
+	n = TL.Next()
+	assert((n.plan == "Protection" or n.plan == "Holy") and n.name == "Conviction" and n.level == 16,
+		"Benediction first: Prot/Holy plan, got " .. n.plan .. " " .. n.name)
+	ranks.Conviction = 3; ranks["Improved Judgement"] = 2; ranks["Pursuit of Justice"] = 2; ranks.Redoubt = 1
+	n = TL.Next()
+	assert(n.plan == "Protection" and n.name == "Redoubt" and n.rank == 2 and n.level == 23, "Redoubt: Prot plan")
+	ranks.Redoubt = nil; ranks.Benediction = nil; ranks.Conviction = nil; ranks["Improved Judgement"] = nil; ranks["Pursuit of Justice"] = nil
+	ranks.Deflection = 5
+	n = TL.Next(); assert(n.plan == "Retribution" and n.name == "Improved Judgement" and n.level == 15, "Ret plan")
+	GetNumTalentTabs, GetNumTalents, GetTalentInfo, UnitCharacterPoints = nil, nil, nil, nil
+	print("  talent plans ok")
+
+	IsPlayerSpell = nil; ns.knownByName = nil
+	mockSpec = "Arms"
+	function UnitClass() return "Warrior", "WARRIOR" end
+	print("  paladin ok")
+end
+
+------------------------------------------------------------------ head-to-head
+print("== head-to-head")
+do
+	local AB = ns.AB
+	-- statistics
+	local c = AB.Compare({ 10, 11, 12, 10, 11 }, { 15, 16, 14, 15, 16 })
+	assert(AB.Verdict(c) == "better" and c.lo > 0, "clearly higher: proven better")
+	assert(AB.Verdict(AB.Compare({ 15, 16, 14, 15, 16 }, { 10, 11, 12, 10, 11 })) == "worse")
+	c = AB.Compare({ 100, 101, 99, 100, 100 }, { 100, 100, 101, 99, 100 })
+	assert(AB.Verdict(c) == "equal", "tiny spread, same mean: proven equal, got " .. AB.Verdict(c))
+	c = AB.Compare({ 5, 20, 9, 30, 12 }, { 8, 25, 14, 28, 18 })
+	assert(AB.Verdict(c) == "unproven" and c.need and c.need > 5, "noisy: not proven, needs more pulls")
+	assert(AB.Verdict(AB.Compare({ 1, 2, 3 }, { 4, 5, 6 })) == "too few")
+	print("  statistics ok")
+
+	-- flow: alternate two rotations, tag pulls, record mana
+	local A, B = "Basics", "Charge, Rend, Overpower"
+	assert(ns.Profiles.Get(A) and ns.Profiles.Get(B), "warrior profiles exist")
+	local before = ns.Profiles.ActiveName()
+	SlashCmdList.ROTATIONBUILDER("ab basics vs Charge, Rend, Overpower")
+	assert(AB.Test() and ns.Profiles.ActiveName() == A, "starts with A")
+	local function abPull(total, manaStart, manaEnd)
+		now = 1000; power = manaStart
+		fire("PLAYER_REGEN_DISABLED")
+		now = 1001.6; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 78)
+		now = 1010; power = manaEnd
+		sid = sid + 1; dmg = total
+		fire("PLAYER_REGEN_ENABLED")
+		runTimers()
+	end
+	local nBefore = #ns.db.pulls
+	for i = 1, 6 do
+		abPull(100 + i, 90, 40)                       -- A: ~10 DPS, 50 mana
+		assert(ns.Profiles.ActiveName() == B, "then B")
+		abPull(150 + i, 90, 60)                       -- B: ~15 DPS, 30 mana
+		assert(ns.Profiles.ActiveName() == A, "back to A")
+	end
+	local p = ns.db.pulls[nBefore + 1]
+	assert(p.arm == "a" and p.label == A and p.manaUsed == 50, "pull tagged with rotation and mana")
+	assert(ns.db.pulls[nBefore + 2].arm == "b" and ns.db.pulls[nBefore + 2].label == B)
+	local text = table.concat(AB.Report(), "\n")
+	print(clean(text))
+	assert(text:find("6 with A, 6 with B") and text:find("PROVEN: " .. B:gsub("%p", "%%%0") .. " is better"), "B proven better")
+	SlashCmdList.ROTATIONBUILDER("ab stop")
+	assert(not AB.Test() and ns.Profiles.ActiveName() == before, "stopped: back to the normal pick")
+	assert(table.concat(AB.Report(), "\n"):find("stopped"), "results kept")
+	-- nearly the same, noisy: a range and "tie", not thousands of pulls
+	local t = ns.db.ab[ns.CharKey()]
+	t.id = t.id + 1
+	local da = { 100, 110, 92, 108, 96, 104, 90, 100 }
+	local db = { 101, 109, 93, 107, 97, 103, 91, 101 }
+	for i = 1, 8 do
+		ns.db.pulls[#ns.db.pulls + 1] = { ab = t.id, arm = "a", hasDamage = true, targets = 1, dur = 10, dmgDone = da[i] * 10, level = 6 }
+		ns.db.pulls[#ns.db.pulls + 1] = { ab = t.id, arm = "b", hasDamage = true, targets = 1, dur = 10, dmgDone = db[i] * 10, level = 6 }
+	end
+	local tie = clean(table.concat(AB.Report(), "\n"))
+	print(tie:match("Damage per second.-\n\n"))
+	assert(tie:find("somewhere between") and not tie:find("more pulls of each to narrow"), "close: tie, no huge pull count")
+	local big = { 60, 140, 70, 150, 65, 135, 80, 145 }
+	for _, p in ipairs(ns.db.pulls) do if p.ab == t.id and p.arm == "b" then p.dmgDone = table.remove(big) * 10 end end
+	local wide = clean(table.concat(AB.Report(), "\n"))
+	print(wide:match("Damage per second.-\n\n"))
+	assert(wide:find("narrow this to within 10%%"), "wide range: says how many pulls to narrow it")
+	SlashCmdList.ROTATIONBUILDER("ab nope vs Basics")
+	assert(not AB.Test(), "unknown profile: no test")
+	power = 0
+	print("  head-to-head ok")
+end
+
 ------------------------------------------------------------------ dynamic priority
 print("== dynamic priority")
 do
@@ -983,7 +1210,7 @@ do
 	set("Demonic Embrace", 5); set("Demonic Aegis", 2); set("Fel Vitality", 3); set("Demonic Sacrifice", 1)
 	n = TL.Next(); assert(n.name == "Malevolence" and n.rank == 4 and n.level == 42, "Malevolence 4/5 at 42, got " .. n.level)
 	set("Malevolence", 5); set("Improved Life Tap", 1)
-	n = TL.Next(); assert(n.name == "Grim Reach" and n.rank == 2 and n.level == 45, "Grim Reach 2/2 at 45")
+	n = TL.Next(); assert(n.name == "Grim Reach" and n.rank == 2 and n.level == 44, "Grim Reach 2/2 at 44, got " .. n.level)
 	set("Grim Reach", 2)
 	n = TL.Next(); assert(n.name == "Shadowy Mastery" and n.level == 46, "fuzzy name match finds Shadow Mastery")
 	set("Shadowy Mastery", 5)
@@ -1017,6 +1244,59 @@ do
 	GetNumTalentTabs, GetNumTalents, UnitCharacterPoints, TalentFrame = nil, nil, nil, nil
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  talent reminder ok")
+end
+
+-- WoW Forever: the classic talent functions exist but return nothing; the
+-- talents come from C_Traits (window with loadouts and "Apply Changes")
+print("== talent reminder (modern talent API)")
+do
+	local TL = ns.Talents
+	UnitClass = function() return "Warlock", "WARLOCK" end
+	GetNumTalentTabs = function() end
+	GetNumTalents = function() end
+	GetTalentInfo = function() end
+	UnitCharacterPoints = function() end
+	-- node id -> { spell id, purchased ranks, active ranks, max }
+	local nodes = {
+		[101] = { 9001, 0, 0, 5 },  -- Suppression
+		[102] = { 9002, 2, 2, 5 },  -- Improved Corruption (2 taken, like the screenshot)
+		[103] = { 9003, 0, 1, 1 },  -- a rank the game grants for free: not "off-plan"
+	}
+	for id, n in pairs({ [9001] = "Suppression", [9002] = "Improved Corruption", [9003] = "Summon Imp Passive" }) do
+		names[id] = n
+	end
+	ns.nameCache = nil
+	local unspentQ = 1
+	C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+	C_Traits = {
+		GetConfigInfo = function(id) assert(id == 7); return { treeIDs = { 50 } } end,
+		GetTreeCurrencyInfo = function() return { { quantity = unspentQ, spent = 2 } } end,
+		GetTreeNodes = function() return { 101, 102, 103 } end,
+		GetNodeInfo = function(_, id)
+			local n = nodes[id]
+			return { ID = id, isVisible = true, entryIDs = { id * 10 }, ranksPurchased = n[2], activeRank = n[3], maxRanks = n[4] }
+		end,
+		GetEntryInfo = function(_, e) return { definitionID = e } end,
+		GetDefinitionInfo = function(d) return { spellID = nodes[d / 10][1] } end,
+	}
+	local tree, unspent, api = TL.ReadTree()
+	assert(api == "traits" and unspent == 1, "read with C_Traits, got " .. tostring(api))
+	local n = TL.Next()
+	assert(n and n.name == "Suppression" and n.rank == 1 and n.unspent == 1 and not n.offPlan,
+		"next: Suppression 1/4, not off-plan")
+	assert(TL.NoteText():find("Talent point: .*Suppression"), tostring(TL.NoteText()))
+	-- the modern talent window
+	PlayerSpellsFrame = CreateFrame("Frame"); PlayerSpellsFrame:Show()
+	unspentQ = 0
+	assert(TL.NoteText():find("Next talent %(level 10%)"), tostring(TL.NoteText()))
+	TL.Debug() -- doesn't error
+	PlayerSpellsFrame:Hide()
+	assert(TL.NoteText() == nil, "no point, window closed: hidden")
+	C_ClassTalents, C_Traits, PlayerSpellsFrame = nil, nil, nil
+	GetNumTalentTabs, GetNumTalents, GetTalentInfo, UnitCharacterPoints = nil, nil, nil, nil
+	TL.Debug() -- nothing readable: still no error
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	print("  modern talent API ok")
 end
 
 -- the Wrack rotation moved from level 40 to 51; unedited copies follow
