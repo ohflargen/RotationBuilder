@@ -142,7 +142,9 @@ P.WARRIOR = {
 local SEAL_RIGHT, SEAL_COMMAND, SEAL_CRUSADER, JUDGEMENT = 21084, 20375, 21082, 20271
 local BLESSING_MIGHT, RIGHTEOUS_FURY = 19740, 25780 -- (only in `old` lists now)
 local EXORCISM, CONSECRATION, HAMMER_WRATH = 879, 26573, 24275
-local HOLY_WRATH, HOLY_SHIELD, HOLY_STRIKE = 2812, 20925, 10333
+-- Holy Strike is 679 here (rank 1, seen in recorded casts). Rotations
+-- added before v0.16.1 used 10333, the ID the Icy Veins guide names.
+local HOLY_WRATH, HOLY_SHIELD, HOLY_STRIKE, OLD_HOLY_STRIKE = 2812, 20925, 679, 10333
 
 local CRUSADER_NOTE = " Opener: Seal of the Crusader, then Judgement puts Judgement of the Crusader on the target (it takes more Holy damage), then switch to your main Seal."
 local WATCH_NOTE = " Your Blessing and Aura are in the small row above the rotation: they glow when one is missing."
@@ -160,6 +162,14 @@ P.PALADIN = {
 		notes = "Seal of Righteousness (skipped while it's up), then Judgement on cooldown. If Judgement uses up your Seal, the Seal comes straight back." .. WATCH_NOTE,
 	},
 	{
+		-- The Crusader rotation without the Crusader opener: head-to-head
+		-- against it, this shows what the opener alone is worth.
+		name = "Righteousness & Holy Strike", minLevel = 6,
+		spells = { SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT }, loopFrom = 1,
+		optional = { HOLY_STRIKE },
+		notes = "Seal of Righteousness up, Holy Strike and Judgement on cooldown, auto attack between. If Judgement uses up your Seal, the Seal comes straight back." .. WATCH_NOTE,
+	},
+	{
 		name = "Crusader & Righteousness", minLevel = 6,
 		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT }, loopFrom = 3,
 		optional = { HOLY_STRIKE },
@@ -169,38 +179,50 @@ P.PALADIN = {
 		name = "Judgement & Exorcism", minLevel = 20,
 		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM }, loopFrom = 3,
 		optional = { HOLY_STRIKE, CONSECRATION },
-		old = { { BLESSING_MIGHT, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		old = { { BLESSING_MIGHT, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, OLD_HOLY_STRIKE } },
 		notes = "Seal of Righteousness up, Holy Strike and Judgement on cooldown, Consecration as Mana allows. Exorcism only shows against Undead and Demons." .. CRUSADER_NOTE,
 	},
 	{
 		name = "Ret: Seal of Command", minLevel = 22, spec = "Retribution",
 		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_COMMAND, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM }, loopFrom = 3,
 		optional = { HOLY_STRIKE, CONSECRATION },
-		old = { { BLESSING_MIGHT, SEAL_COMMAND, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		old = { { BLESSING_MIGHT, SEAL_COMMAND, JUDGEMENT, CONSECRATION, EXORCISM, OLD_HOLY_STRIKE } },
 		notes = "Seal of Command is a Retribution talent (level 22 in the Icy Veins leveling build) and replaces Righteousness. Holy Strike, Judgement and Consecration on cooldown; Exorcism against Undead and Demons. A slow two-hander suits Seal of Command best." .. CRUSADER_NOTE,
 	},
 	{
 		name = "Ret: Hammer of Wrath", minLevel = 44, spec = "Retribution",
 		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_COMMAND, HAMMER_WRATH, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH }, loopFrom = 3,
 		optional = { HOLY_STRIKE, CONSECRATION, HOLY_WRATH },
-		old = { { BLESSING_MIGHT, SEAL_COMMAND, HAMMER_WRATH, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, HOLY_STRIKE } },
+		old = { { BLESSING_MIGHT, SEAL_COMMAND, HAMMER_WRATH, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, OLD_HOLY_STRIKE } },
 		notes = "Hammer of Wrath shows up once the target is below 20% health. Holy Strike, Judgement and Consecration on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons." .. CRUSADER_NOTE,
 	},
 	{
 		name = "Prot: Consecration", minLevel = 33, spec = "Protection",
 		spells = { SEAL_RIGHT, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM }, loopFrom = 1,
 		optional = { CONSECRATION, HOLY_STRIKE },
-		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_STRIKE } },
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, OLD_HOLY_STRIKE } },
 		notes = "Keep Consecration down as much as your Mana allows, Judgement as often as possible, Holy Strike on cooldown, Exorcism against Undead and Demons. Pull several mobs and let Consecration hold them. Righteous Fury is in the watch row above the rotation: keep it on while tanking.",
 	},
 	{
 		name = "Prot: Holy Shield", minLevel = 42, spec = "Protection",
 		spells = { SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM, HOLY_WRATH }, loopFrom = 1,
 		optional = { CONSECRATION, HOLY_WRATH, HOLY_STRIKE },
-		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, HOLY_STRIKE } },
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, OLD_HOLY_STRIKE } },
 		notes = "Holy Shield is a Protection talent (level 42 in the Icy Veins leveling build): keep it up as much as possible. Consecration and Judgement as Mana allows, Holy Strike on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons. Righteous Fury is in the watch row: keep it on while tanking.",
 	},
 }
+
+-- Installed copies that still have the old Holy Strike ID get the new one.
+for _, def in ipairs(P.PALADIN) do
+	local swapped, any = {}, false
+	for i, id in ipairs(def.spells) do
+		if id == HOLY_STRIKE then swapped[i] = OLD_HOLY_STRIKE; any = true else swapped[i] = id end
+	end
+	if any then
+		def.old = def.old or {}
+		def.old[#def.old + 1] = swapped
+	end
+end
 
 -- Warlock: built from the Icy Veins "WoW Forever" Affliction/Demonology/
 -- Destruction priorities. On this client curses are "Banes" and several
@@ -408,37 +430,41 @@ end
 
 -- Add the class's suggested profiles. Existing profiles with the same name are
 -- left alone. Returns added, skipped (existing), missing (unknown spell names).
-function P.Install()
+-- only (optional): just the suggested rotation with this name (case ignored).
+function P.Install(only)
 	local list = P[ClassKey() or ""]
 	if not list then return 0, 0, {} end
 	local added, skipped, missing, seen = 0, 0, {}, {}
 	for _, def in ipairs(list) do
-		RenameOld(def)
-		local existing = ns.Profiles.Get(def.name)
-		if existing then
-			if existing.preset then existing.notes = def.notes end -- keep tips current
-			skipped = skipped + 1
+		if only and def.name:lower() ~= only:lower() then -- (not this one)
 		else
-			local spells = {}
-			for _, id in ipairs(def.spells) do
-				if ns.SpellName(id):find("^spell:") then
-					if not seen[id] then -- this client doesn't know the ID
-						seen[id] = true
-						missing[#missing + 1] = id
+			RenameOld(def)
+			local existing = ns.Profiles.Get(def.name)
+			if existing then
+				if existing.preset then existing.notes = def.notes end -- keep tips current
+				skipped = skipped + 1
+			else
+				local spells = {}
+				for _, id in ipairs(def.spells) do
+					if ns.SpellName(id):find("^spell:") then
+						if not seen[id] then -- this client doesn't know the ID
+							seen[id] = true
+							missing[#missing + 1] = id
+						end
+					else
+						spells[#spells + 1] = id
 					end
-				else
-					spells[#spells + 1] = id
 				end
+				local name = ns.Profiles.Create(def.name, spells)
+				local prof = ns.Profiles.Get(name)
+				prof.minLevel = def.minLevel
+				prof.spec = def.spec
+				prof.notes = def.notes
+				prof.optional = OptionalSet(def)
+				prof.loopFrom = math.min(def.loopFrom or 1, math.max(#spells, 1))
+				prof.preset = true
+				added = added + 1
 			end
-			local name = ns.Profiles.Create(def.name, spells)
-			local prof = ns.Profiles.Get(name)
-			prof.minLevel = def.minLevel
-			prof.spec = def.spec
-			prof.notes = def.notes
-			prof.optional = OptionalSet(def)
-			prof.loopFrom = math.min(def.loopFrom or 1, math.max(#spells, 1))
-			prof.preset = true
-			added = added + 1
 		end
 	end
 	return added, skipped, missing

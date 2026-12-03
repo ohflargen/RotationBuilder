@@ -202,6 +202,36 @@ end
 -- Pull lifecycle
 ---------------------------------------------------------------------------
 
+-- Before the pull: what you cast and how much mana you had, for the last few
+-- seconds out of combat. A Seal or buff cast just before pulling belongs to
+-- the fight, and the game hides your mana from addons once combat starts.
+local PRE_PULL = 6
+local preCasts, manaSamples = {}, {}
+local lastMana -- last mana we could read out of combat (no updates come while it's full)
+
+local function ReadMana()
+	local mana = UnitPower("player", 0)
+	if Readable(mana) and type(mana) == "number" then return mana end
+end
+
+-- Drop entries older than the pre-pull window. keepEntry: keep the newest
+-- old one too (for mana: what you had when the window began, since no
+-- update comes while your mana sits full).
+local function Trim(list, now, keepEntry)
+	local function old(i) return list[i] and now - list[i].t > PRE_PULL end
+	while old(1) and (not keepEntry or old(2)) do table.remove(list, 1) end
+end
+
+local function SampleMana()
+	if cur then return end
+	local mana = ReadMana()
+	if not mana then return end
+	lastMana = mana
+	local now = GetTime()
+	manaSamples[#manaSamples + 1] = { t = now, mana = mana }
+	Trim(manaSamples, now, true)
+end
+
 local function StartPull()
 	local _, classFile = UnitClass("player")
 	local _, powerToken = UnitPowerType("player")
@@ -222,9 +252,18 @@ local function StartPull()
 		flags = {},
 		gear = ns.GearSnapshot(),
 	}
-	-- Mana at the pull (mana users), to see what each rotation costs.
-	local mana = UnitPower("player", 0)
-	if Readable(mana) and type(mana) == "number" then cur.manaStart = mana end
+	-- Mana at the pull (mana users), to see what each rotation costs: the most
+	-- you had in the last few seconds, i.e. before any pre-pull casts.
+	Trim(manaSamples, now, true)
+	local start = ReadMana()
+	for _, s in ipairs(manaSamples) do
+		if not start or s.mana > start then start = s.mana end
+	end
+	cur.manaStart = start or lastMana
+	Trim(preCasts, now)
+	cur.preID = {}
+	for _, c in ipairs(preCasts) do cur.preID[#cur.preID + 1] = c.id end
+	wipe(preCasts)
 	if ns.AB then ns.AB.TagPull(cur) end
 	UpdatePower()
 end
@@ -258,13 +297,16 @@ local function EndPull()
 		flags = p.flags,
 		gear = p.gear,
 		ab = p.ab, arm = p.arm, -- head-to-head test (ABTest.lua)
+		preID = (p.preID and #p.preID > 0) and p.preID or nil, -- cast in the seconds before the pull
 	}
-	if p.manaStart then
-		local mana = UnitPower("player", 0)
-		if Readable(mana) and type(mana) == "number" and p.manaStart - mana >= 0 then
+	-- Mana used: read again once combat is over (hidden during it).
+	local function ManaUsed()
+		local mana = p.manaStart and ReadMana()
+		if mana and p.manaStart - mana >= 0 then
 			saved.manaUsed = p.manaStart - mana -- (less whatever regenerated during the fight)
 		end
 	end
+	ManaUsed()
 
 	local pulls = ns.db.pulls
 	pulls[#pulls + 1] = saved
@@ -273,6 +315,7 @@ local function EndPull()
 
 	-- Give the damage meter a moment to close the session, then read it.
 	C_Timer.After(1, function()
+		if not saved.manaUsed then ManaUsed() end
 		FillDamage(saved)
 		Announce(saved)
 		if ns.UI.OnPullSaved then ns.UI.OnPullSaved() end
@@ -284,7 +327,14 @@ end
 ---------------------------------------------------------------------------
 
 local function OnCast(unit, castGUID, spellID)
-	if not cur then return end
+	if not cur then
+		if Readable(spellID) then
+			local now = GetTime()
+			preCasts[#preCasts + 1] = { t = now, id = spellID }
+			Trim(preCasts, now)
+		end
+		return
+	end
 	if not Readable(spellID) then
 		if spellID ~= nil then
 			cur.flags.castSecret = true
@@ -302,6 +352,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		OnCast(...)
 	elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
 		UpdatePower()
+		SampleMana()
+	elseif event == "PLAYER_TARGET_CHANGED" then
+		SampleMana() -- (picking a target is usually the start of a pull)
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		StartPull()
 	elseif event == "PLAYER_REGEN_ENABLED" then
@@ -311,6 +364,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		C_Timer.After(3, ns.SnapshotKnownSpells)
 	elseif event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
 		if not InCombatLockdown() then ns.SnapshotKnownSpells() end
+		SampleMana()
 	end
 end)
 
@@ -320,6 +374,7 @@ function Recorder.Init()
 	frame:RegisterEvent("PLAYER_LEVEL_UP")
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	frame:RegisterEvent("SPELLS_CHANGED")
+	pcall(frame.RegisterEvent, frame, "PLAYER_TARGET_CHANGED")
 	frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 	frame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 	frame:RegisterUnitEvent("UNIT_MAXPOWER", "player")

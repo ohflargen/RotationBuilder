@@ -60,6 +60,10 @@ local function FindProfile(name)
 end
 
 function AB.Start(a, b)
+	-- A suggested rotation you haven't added yet is added now.
+	for _, n in ipairs({ a, b }) do
+		if not FindProfile(n) and ns.Presets then ns.Presets.Install(strtrim(n)) end
+	end
 	local pa, pb = FindProfile(a), FindProfile(b)
 	if not pa or not pb then
 		return nil, "No profile named '" .. ((not pa) and a or b) .. "'. Profiles: " .. table.concat(ns.Profiles.List(), ", ")
@@ -231,6 +235,8 @@ function AB.Report()
 
 	local dps, dpm, ttk = { a = {}, b = {} }, { a = {}, b = {} }, { a = {}, b = {} }
 	local count, skipped, levels = { a = 0, b = 0 }, 0, {}
+	local bySpell = { a = {}, b = {} } -- total damage per spell
+	local used = { a = {}, b = {} }    -- spell name -> pulls it was cast in (incl. just before)
 	for _, p in ipairs(ns.db.pulls) do
 		if p.ab == t.id and (p.arm == "a" or p.arm == "b") then
 			if p.hasDamage and (p.targets or 0) <= 1 and p.dur and p.dur > 0 then
@@ -240,6 +246,12 @@ function AB.Report()
 				ttk[arm][#ttk[arm] + 1] = p.dur
 				if p.manaUsed and p.manaUsed > 0 then dpm[arm][#dpm[arm] + 1] = p.dmgDone / p.manaUsed end
 				levels[p.level] = true
+				for id, amt in pairs(p.bySpell or {}) do bySpell[arm][id] = (bySpell[arm][id] or 0) + amt end
+				local seen = {}
+				for _, list in ipairs({ p.castID or {}, p.preID or {} }) do
+					for _, id in ipairs(list) do seen[ns.SpellName(id)] = true end
+				end
+				for n in pairs(seen) do used[arm][n] = (used[arm][n] or 0) + 1 end
 			else
 				skipped = skipped + 1
 			end
@@ -260,6 +272,49 @@ function AB.Report()
 	lines[#lines + 1] = ""
 	Lines(lines, "Fight length", "s", AB.Compare(ttk.a, ttk.b), A, B, false)
 	lines[#lines + 1] = ""
+	-- Where the damage comes from (average per pull), biggest differences first.
+	if count.a > 0 and count.b > 0 then
+		local rows, have = {}, {}
+		for _, arm in ipairs({ "a", "b" }) do
+			for id in pairs(bySpell[arm]) do
+				if not have[id] then
+					have[id] = true
+					local va, vb = (bySpell.a[id] or 0) / count.a, (bySpell.b[id] or 0) / count.b
+					rows[#rows + 1] = { name = ns.SpellName(id), a = va, b = vb }
+				end
+			end
+		end
+		table.sort(rows, function(x, y) return math.abs(x.b - x.a) > math.abs(y.b - y.a) end)
+		if #rows > 0 then
+			lines[#lines + 1] = fmt("  %sWhere the damage comes from (per pull, A / B)%s", C_HEAD, C_END)
+			for i, r in ipairs(rows) do
+				if i > 6 then break end
+				lines[#lines + 1] = fmt("    %-26s %6.1f / %6.1f  (%+.1f)", r.name, r.a, r.b, r.b - r.a)
+			end
+			lines[#lines + 1] = ""
+		end
+	end
+	-- Did each rotation's spells actually get cast? (A test only means
+	-- something if you played what the tracker showed.)
+	local function Followed(arm, name)
+		local prof = ns.Profiles.Get(name)
+		if not prof or count[arm] == 0 then return end
+		local parts, done = {}, {}
+		for _, id in ipairs(prof.spells) do
+			local n = ns.SpellName(id)
+			if not done[n] and not (ns.Watch and ns.Watch.IsWatched(id)) and ns.Profiles.Knows(id) then
+				done[n] = true
+				parts[#parts + 1] = fmt("%s %d%%", n, (used[arm][n] or 0) / count[arm] * 100)
+			end
+		end
+		if #parts > 0 then lines[#lines + 1] = fmt("    %s: %s", name, table.concat(parts, ", ")) end
+	end
+	if count.a > 0 or count.b > 0 then
+		lines[#lines + 1] = fmt("  %sSpells cast (share of pulls, counting the seconds before the pull)%s", C_HEAD, C_END)
+		Followed("a", A)
+		Followed("b", B)
+		lines[#lines + 1] = ""
+	end
 	lines[#lines + 1] = C_DIM .. "Fair test: fight one mob at a time, similar mobs, and play what the tracker shows." .. C_END
 	lines[#lines + 1] = C_DIM .. "Alternating every pull spreads mob and level differences evenly over both." .. C_END
 	return lines

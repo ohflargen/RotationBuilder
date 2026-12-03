@@ -787,10 +787,35 @@ local function Settle()
 	Tracker.finished = true
 end
 
+-- During a head-to-head test (ABTest.lua): which rotation this pull uses.
+-- Classic shows it in the title; minimal in a small label above the HUD.
+local testLabel
+local function UpdateTestLabel()
+	if not hud then return end
+	if not testLabel then
+		testLabel = hud:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		testLabel:SetPoint("BOTTOMLEFT", hud, "TOPLEFT", PAD, 2)
+	end
+	local test = ns.AB and ns.AB.Test()
+	local cur = ns.AB and ns.AB.Current()
+	if test and cur and not Classic() and ns.db.hud.mode ~= "priority" then
+		testLabel:SetText(string.format("Test %s: %s", cur == test.a and "A" or "B", cur))
+		testLabel:Show()
+	else
+		testLabel:Hide()
+	end
+end
+Tracker.UpdateTestLabel = UpdateTestLabel
+
 local function UpdateStatus(extra)
 	local profile, name = ns.Profiles.Active()
 	if not profile then return end
-	title:SetText(name)
+	local test = ns.AB and ns.AB.Test()
+	if test and (name == test.a or name == test.b) then
+		title:SetText(string.format("Test %s: %s", name == test.a and "A" or "B", name))
+	else
+		title:SetText(name)
+	end
 	local n = #Tracker.seq
 	if extra then
 		status:SetText(extra)
@@ -835,6 +860,7 @@ end
 function Tracker.Refresh(keep)
 	if not hud then CreateHUD() end
 	LayoutWatch()
+	UpdateTestLabel()
 	if Priority() then
 		-- Dynamic mode: the engine decides; the step-by-step state is empty
 		-- so the sequence event handlers stay idle.

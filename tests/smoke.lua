@@ -68,7 +68,7 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
 	[19740] = "Blessing of Might", [25780] = "Righteous Fury", [879] = "Exorcism", [2812] = "Holy Wrath",
 	[20271] = "Judgement", [26573] = "Consecration", [24275] = "Hammer of Wrath", [20925] = "Holy Shield",
-	[10333] = "Holy Strike", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
+	[10333] = "Holy Strike", [679] = "Holy Strike", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -640,7 +640,7 @@ do
 	function UnitClass() return "Paladin", "PALADIN" end
 	local pa, ps, pm = ns.Presets.Install()
 	print("paladin added", pa, "missing", table.concat(pm, ","))
-	assert(pa == 8 and #pm == 0, "8 paladin presets")
+	assert(pa == 9 and #pm == 0, "9 paladin presets")
 	for _, def in ipairs(ns.Presets.PALADIN) do
 		for _, id in ipairs(def.spells) do
 			assert(not ns.Watch.IsWatched(id), def.name .. ": long buffs aren't steps")
@@ -655,7 +655,7 @@ do
 	assert(at(2, "No spec") == "Seal & Swing")
 	knows[19740], knows[20271] = true, true
 	assert(at(5, "No spec") == "Seal & Judgement")
-	assert(at(8, "No spec") == "Seal & Judgement", "no Seal of the Crusader yet")
+	assert(at(8, "No spec") == "Righteousness & Holy Strike", "no Seal of the Crusader yet: Holy Strike is optional")
 	knows[21082] = true
 	assert(at(6, "No spec") == "Crusader & Righteousness", "Holy Strike is optional, got " .. tostring(at(6, "No spec")))
 	knows[879] = true -- Exorcism; Consecration and Holy Strike are optional
@@ -682,7 +682,7 @@ do
 	-- Undead/Demons, and with everything recharging it waits on what's ready soonest
 	local T = ns.Tracker
 	local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
-	for id in pairs({ [26573] = 1, [10333] = 1, [2812] = 1 }) do knows[id] = true end
+	for id in pairs({ [26573] = 1, [679] = 1, [2812] = 1 }) do knows[id] = true end
 	ns.knownByName = nil
 	mockSpec = "Retribution"
 	ns.Profiles.SetAuto(false); ns.Profiles.SetActive("Ret: Hammer of Wrath")
@@ -708,11 +708,11 @@ do
 	assert(T.seq[T.step] == 20375, "then Seal of Command, got " .. tostring(T.seq[T.step]))
 	buffs = { "Seal of Command" }
 	cast(20375)
-	assert(T.seq[T.step] == 10333, "Hammer not usable: Holy Strike, got " .. tostring(T.seq[T.step]))
-	cast(10333); cds["Holy Strike"] = { now, 6 }
+	assert(T.seq[T.step] == 679, "Hammer not usable: Holy Strike, got " .. tostring(T.seq[T.step]))
+	cast(679); cds["Holy Strike"] = { now, 6 }
 	assert(T.seq[T.step] == 26573, "Judgement recharging: Consecration, got " .. tostring(T.seq[T.step]))
 	cds["Consecration"] = { now, 8 }; cast(26573)
-	assert(T.seq[T.step] == 10333, "Exorcism/Holy Wrath skipped on a Beast; all recharging: the soonest (6 s), got " .. tostring(T.seq[T.step]))
+	assert(T.seq[T.step] == 679, "Exorcism/Holy Wrath skipped on a Beast; all recharging: the soonest (6 s), got " .. tostring(T.seq[T.step]))
 	assert(T.loopFrom and T.seq[T.loopFrom] == 20375, "the Crusader opener doesn't repeat")
 	assert(T.WrongCreature(879))
 	mockCreature = "Undead"
@@ -808,6 +808,9 @@ do
 	local before = ns.Profiles.ActiveName()
 	SlashCmdList.ROTATIONBUILDER("ab basics vs Charge, Rend, Overpower")
 	assert(AB.Test() and ns.Profiles.ActiveName() == A, "starts with A")
+	ns.db.hud.mode = "sequence"; ns.Tracker.Refresh()
+	local _, _, titleFS = ns.Tracker.Widgets()
+	assert(titleFS:GetText() == "Test A: Basics", "tracker title names the test rotation, got " .. tostring(titleFS:GetText()))
 	local function abPull(total, manaStart, manaEnd)
 		now = 1000; power = manaStart
 		fire("PLAYER_REGEN_DISABLED")
@@ -826,6 +829,20 @@ do
 	end
 	local p = ns.db.pulls[nBefore + 1]
 	assert(p.arm == "a" and p.label == A and p.manaUsed == 50, "pull tagged with rotation and mana")
+	-- a cast just before the pull counts for it (spell and mana), one long before doesn't
+	now = 2000; power = 95; fire("UNIT_POWER_UPDATE", "player")
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 999)
+	now = 2010; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 6673)
+	power = 80; fire("UNIT_POWER_UPDATE", "player")
+	now = 2012; fire("PLAYER_REGEN_DISABLED")
+	now = 2013; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 78)
+	now = 2022; power = 50; sid = sid + 1; dmg = 120
+	fire("PLAYER_REGEN_ENABLED"); runTimers()
+	p = ns.db.pulls[#ns.db.pulls]
+	assert(p.preID and #p.preID == 1 and p.preID[1] == 6673, "pre-pull cast recorded")
+	assert(p.manaUsed == 45, "mana from before the pre-pull cast (95 - 50), got " .. tostring(p.manaUsed))
+	table.remove(ns.db.pulls) -- (keep the A/B counts below even)
+	ns.AB.Test().next = (ns.AB.Test().next == "a") and "b" or "a"
 	assert(ns.db.pulls[nBefore + 2].arm == "b" and ns.db.pulls[nBefore + 2].label == B)
 	local text = table.concat(AB.Report(), "\n")
 	print(clean(text))
