@@ -137,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -787,6 +787,53 @@ do
 	print("  paladin ok")
 end
 
+------------------------------------------------------------------ healing panel
+print("== healing panel")
+do
+	function UnitClass() return "Priest", "PRIEST" end
+	for id, n in pairs({ [139] = "Renew", [2050] = "Lesser Heal", [2054] = "Heal", [2060] = "Greater Heal",
+		[2061] = "Flash Heal", [17] = "Power Word: Shield", [6788] = "Weakened Soul", [527] = "Dispel Magic",
+		[528] = "Cure Disease", [552] = "Abolish Disease" }) do names[id] = n end
+	local knows = { [139] = true, [2050] = true, [2054] = true, [2061] = true, [17] = true, [527] = true, [528] = true }
+	IsPlayerSpell = function(id) return knows[id] or false end
+	ns.knownByName = nil
+	local Hl = ns.Healer
+	assert(Hl.Data(), "priests get the panel")
+	assert(select(2, Hl.Best({ 2060, 2054, 2050 })) == "Heal", "best known heal: Heal (no Greater Heal yet)")
+	local attrs = {}
+	Widget.SetAttribute = function(self, k, v) attrs[self] = attrs[self] or {}; attrs[self][k] = v end
+	ns.db.heal = { shown = true }
+	Hl.Init() -- (registers its events; at login this was a warrior)
+	local panel, rows = Hl.Widgets()
+	assert(panel and panel.shown and #rows == 5, "panel with 5 rows")
+	local a = attrs[rows[2]]
+	assert(a.unit == "party1" and a.type1 == "spell" and a.spell1 == "Heal" and a["shift-spell1"] == "Flash Heal"
+		and a.spell2 == "Renew" and a["shift-spell2"] == "Power Word: Shield" and a.spell3 == "Dispel Magic"
+		and a["ctrl-spell1"] == "Cure Disease", "click bindings")
+	local tiers = Hl.Data().tiers
+	mockHealth = 1000
+	for _, t in ipairs(tiers) do assert(Hl.TierState("player", t) == "hide", "full health: nothing lit") end
+	mockHealth = 550 -- 55%: Renew (90) and Heal (70) lit, not Flash Heal (45) or Shield (30)
+	local lit = {}
+	for _, t in ipairs(tiers) do lit[#lit + 1] = Hl.TierState("player", t) end
+	assert(lit[1] == "show" and lit[2] == "show" and lit[3] == "hide" and lit[4] == "hide", "55%: Renew + Heal")
+	assert(Hl.SetThreshold("flash", 60) and Hl.TierState("player", tiers[3]) == "show", "your own threshold")
+	ns.db.heal.pct = {}
+	-- in combat nothing secure changes; it waits for combat to end
+	InCombatLockdown = function() return true end
+	ns.db.heal.shown = false; Hl.Refresh()
+	assert(panel.shown, "no hiding secure frames in combat")
+	InCombatLockdown = function() return false end
+	fire("PLAYER_REGEN_ENABLED")
+	assert(not panel.shown, "hidden once combat ends")
+	assert(table.concat(Hl.Diagnostics(), "\n"):find("reading health"), "diagnostics")
+	Widget.SetAttribute = nil
+	mockHealth = 1000
+	IsPlayerSpell = nil; ns.knownByName = nil
+	function UnitClass() return "Warrior", "WARRIOR" end
+	print("  healing panel ok")
+end
+
 ------------------------------------------------------------------ head-to-head
 print("== head-to-head")
 do
@@ -1141,6 +1188,19 @@ do
 	assert(not title:GetText():find("no talent spec yet"), "short title")
 	assert(hud.w >= title:GetStringWidth() + status:GetStringWidth(), "priority title fits, width " .. hud.w)
 	ns.db.hud.mode = "sequence"
+
+	-- look and mode are separate choices
+	T.SetStyle("classic")
+	assert(T.SetMode() == "priority" and ns.db.hud.style == "classic", "mode switch keeps the classic look")
+	assert(title:IsShown() and hud.bg._alpha > 0 and chain.keybinds, "classic look, dynamic mode: backdrop, title, keybinds")
+	assert(T.SetLook() == "minimal" and ns.db.hud.mode == "priority", "look switch keeps the mode")
+	assert(T.SetLook("classic") == "classic" and T.SetMode("sequence") == "sequence")
+	assert(not chain.keybinds and chain.nodes[1].num:GetText() == 1, "classic step-by-step: step numbers")
+	SlashCmdList.ROTATIONBUILDER("mode dynamic")
+	assert(ns.db.hud.mode == "priority" and ns.db.hud.style == "classic", "/rb mode keeps the look")
+	SlashCmdList.ROTATIONBUILDER("look minimal")
+	assert(ns.db.hud.style == "minimal" and ns.db.hud.mode == "priority", "/rb look keeps the mode")
+	T.SetStyle("classic")
 	-- /rb style
 	SlashCmdList.ROTATIONBUILDER("style dynamic")
 	assert(ns.db.hud.style == "minimal" and ns.db.hud.mode == "priority" and not title:IsShown(), "/rb style dynamic")
@@ -1327,5 +1387,150 @@ do
 	w.minLevel = 51
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  wrack level upgrade ok")
+end
+
+------------------------------------------------------------------ alerts
+print("== alerts")
+do
+	local A = ns.Alerts
+	names[355], names[71], names[6795] = "Taunt", "Defensive Stance", "Growl"
+	local knows = { [355] = true, [2565] = true }
+	IsPlayerSpell = function(id) return knows[id] or false end
+	-- a group of you + Scabs; one mob (nameplate1) whose target we control
+	local mobOn = "party1"
+	local units = { player = true, party1 = true, nameplate1 = true, ["nameplate1target"] = true }
+	local oldExists, oldName, oldCombat = UnitExists, UnitName, UnitAffectingCombat
+	UnitExists = function(u) return units[u] or false end
+	UnitCanAttack = function(_, u) return u == "target" or u:find("^nameplate") ~= nil end
+	UnitName = function(u) return u == "party1" and "Scabs" or u == "nameplate1" and "Gnoll Brute" or "Tester" end
+	UnitIsUnit = function(a, b)
+		if a == "nameplate1target" then return b == mobOn end
+		return a == b
+	end
+	IsInGroup = function() return true end
+	GetShapeshiftForm = function() return 2 end
+	GetShapeshiftFormInfo = function(i) return nil, nil, nil, i == 2 and 71 or 2457 end
+	IsEquippedItemType = function(t) return t == "Shields" end
+	UnitAffectingCombat = function() return true end
+	A.Init()
+	assert(A.Tanking(), "Defensive Stance counts as tanking")
+
+	A.lastText = nil
+	A.CheckTaunt()
+	assert(A.lastText and A.lastText:find("TAUNT") and A.lastText:find("Gnoll Brute is on Scabs"), "taunt alert: " .. tostring(A.lastText))
+	A.lastText = nil
+	A.CheckTaunt()
+	assert(A.lastText == nil, "not repeated straight away")
+	now = now + 5; mobOn = "player"; A.CheckTaunt()
+	assert(A.lastText == nil, "mob on you: no taunt")
+	mobOn = "party1"; GetShapeshiftForm = function() return 1 end -- Battle Stance
+	now = now + 5; A.CheckTaunt()
+	assert(A.lastText == nil, "not tanking: no taunt")
+	GetShapeshiftForm = function() return 2 end
+	knows[355] = nil; now = now + 5; A.CheckTaunt()
+	assert(A.lastText == nil, "no taunt known: no alert")
+	knows[355] = true
+	issecretvalue = function(v) return v == "SECRET" end
+	UnitIsUnit = function() return "SECRET" end -- hidden answers: stay quiet, count them
+	local hidden = A.seen.targetHidden
+	now = now + 5; A.CheckTaunt()
+	assert(A.lastText == nil and A.seen.targetHidden > hidden, "hidden target: quiet")
+	issecretvalue = nil
+	UnitIsUnit = function(a, b) if a == "nameplate1target" then return b == mobOn end return a == b end
+	print("  taunt ok")
+
+	-- STOP: the mob on you starts a cast -> Shield Bash
+	names[72], names[6552], names[853] = "Shield Bash", "Pummel", "Hammer of Justice"
+	knows[72] = true
+	local locked = false
+	UnitCastingInfo = function(u)
+		if u == "nameplate1" then return "Heal", "", 1, 0, 0, false, 1, locked, 2054 end
+	end
+	mobOn = "player"
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == "SHIELD BASH!  Gnoll Brute is casting Heal", "stop alert: " .. tostring(A.lastText))
+	A.lastText = nil; now = now + 3
+	mobOn = "party1"; fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == nil, "casting at someone else, not your target: quiet")
+	mobOn = "player"; locked = true
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == nil, "can't be interrupted: quiet")
+	locked = false; IsEquippedItemType = function() return false end
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == nil, "no shield, no Pummel: quiet")
+	IsEquippedItemType = function(t) return t == "Shields" end
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "party1")
+	assert(A.lastText == nil, "a friend casting: ignored")
+	-- a paladin: Hammer of Justice on your target's cast, even when it's on someone else
+	UnitClass = function() return "Paladin", "PALADIN" end
+	knows[853] = true; mobOn = "party1"; now = now + 3
+	units.target = true
+	UnitCastingInfo = function(u) if u == "target" then return "Fireball" end end
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "target")
+	assert((A.lastText or ""):find("^HAMMER OF JUSTICE!  .* is casting Fireball$"),
+		"paladin stop: " .. tostring(A.lastText))
+	units.target = nil; UnitCastingInfo = nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	A.lastText = nil
+	print("  stop a cast ok")
+
+	-- DISPEL (as a priest)
+	UnitClass = function() return "Priest", "PRIEST" end
+	knows[527] = true
+	local debuffs = {}
+	C_UnitAuras = { GetAuraDataByIndex = function(u, i) return debuffs[u] and debuffs[u][i] end }
+	A.CheckDispel("party1")
+	assert(A.lastText == nil, "no debuff: quiet")
+	debuffs.party1 = { { name = "Shadow Word: Pain", dispelName = "Magic" } }
+	A.CheckDispel("party1")
+	assert(A.lastText and A.lastText:find("DISPEL") and A.lastText:find("Magic on Scabs"), "dispel alert: " .. tostring(A.lastText))
+	A.lastText = nil; now = now + 10
+	A.CheckDispel("party1")
+	assert(A.lastText == nil, "same debuff still there: told once")
+	debuffs.party1 = nil; A.CheckDispel("party1")
+	debuffs.party1 = { { name = "Curse", dispelName = "Curse" } }; now = now + 10
+	A.CheckDispel("party1")
+	assert(A.lastText == nil, "a curse: priests can't remove it")
+	print("  dispel ok")
+
+	-- off switch and the test window
+	ns.db.alerts.enabled = false
+	debuffs.party1 = nil; A.CheckDispel("party1")
+	debuffs.party1 = { { name = "Shadow Word: Pain", dispelName = "Magic" } }; now = now + 10
+	A.CheckDispel("party1")
+	assert(A.lastText == nil, "switched off: nothing")
+	local report = table.concat(A.Test(), "\n")
+	assert(report:find("Enemy casts seen") and A.lastText:find("sample"), "test window and samples")
+	assert(ns.db.alerts.enabled == false, "test leaves the switch alone")
+	ns.db.alerts.enabled = true
+
+	-- quiet by default (also for anyone who had the loud version), and tunable
+	assert(ns.db.alerts.sound == false and ns.db.alerts.v == 2, "no sound by default")
+	assert(A.Tune("size", "70"):find("size 70%%") and ns.db.alerts.size == 70, "size")
+	assert(A.Tune("opacity", "50") and ns.db.alerts.alpha == 50, "opacity")
+	assert(A.Tune("time", "9") == nil and ns.db.alerts.hold == 1.5, "time out of range refused")
+	assert(A.Tune("taunt"):find("off"), "taunt off")
+	now = now + 10; A.lastText = nil; A.CheckTaunt()
+	assert(A.lastText == nil, "switched-off kind stays quiet")
+	assert(A.ToggleMove() and not A.ToggleMove(), "move mode on and off")
+	A.Reset()
+	assert(ns.db.alerts.size == 100 and not ns.db.alerts.off.taunt, "reset")
+	-- the Alerts tab opens with /rb alerts and changes nothing
+	SlashCmdList.ROTATIONBUILDER("alerts")
+	assert(ns.UI.IsOpen() and ns.db.alerts.enabled == true, "/rb alerts opens the tab, still on")
+	SlashCmdList.ROTATIONBUILDER("alerts off")
+	assert(ns.db.alerts.enabled == false, "/rb alerts off")
+	SlashCmdList.ROTATIONBUILDER("alerts on")
+	assert(ns.db.alerts.enabled == true, "/rb alerts on")
+	SlashCmdList.ROTATIONBUILDER("alerts size 120")
+	assert(ns.db.alerts.size == 120, "/rb alerts size")
+	A.Reset()
+
+	C_UnitAuras, UnitIsUnit, IsInGroup, GetShapeshiftForm, GetShapeshiftFormInfo, IsEquippedItemType = nil, nil, nil, nil, nil, nil
+	UnitExists, UnitName, UnitAffectingCombat = oldExists, oldName, oldCombat
+	UnitCanAttack = function() return mockTarget end
+	IsPlayerSpell = nil; ns.knownByName = nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	print("  alerts ok")
 end
 print("ALL CHECKS PASSED")

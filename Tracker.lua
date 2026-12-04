@@ -258,10 +258,12 @@ local function ApplyBackground(hover)
 	hud.bg:SetColorTexture(0, 0, 0, a)
 end
 
--- Labels under the icons: step numbers (classic) or keybinds (minimal).
+-- Labels under the icons: step numbers for a step-by-step rotation in the
+-- classic look; keybinds otherwise (in dynamic mode, step numbers would
+-- mean nothing).
 local function ApplyLabels()
 	if not chain then return end
-	chain.keybinds = not Classic()
+	chain.keybinds = not Classic() or ns.db.hud.mode == "priority"
 	local font = _G[chain.keybinds and "NumberFontNormal" or "GameFontNormalSmall"]
 	for _, n in ipairs(chain.nodes) do
 		if font and n.num.SetFontObject then n.num:SetFontObject(font) end
@@ -859,6 +861,7 @@ end
 -- step if it's still the same rotation.
 function Tracker.Refresh(keep)
 	if not hud then CreateHUD() end
+	ApplyLabels() -- (the mode may have changed: /rb mode)
 	LayoutWatch()
 	UpdateTestLabel()
 	if Priority() then
@@ -921,9 +924,42 @@ end
 -- (for the tests)
 function Tracker.Widgets() return hud, chain, title, status end
 
--- Switch the tracker: "classic" = your step-by-step rotation in the
--- original look; "minimal" = the dynamic priority in the transparent look
--- (nil = the other one). /rb mode can still mix them.
+-- The look and the mode are separate choices:
+--   look  "classic" (backdrop, name, step counter) or "minimal" (transparent)
+--   mode  "sequence" (your step-by-step profile) or "priority" (dynamic)
+-- Any look works with any mode.
+
+-- Redraw after a change, staying on the same step when the rotation is the same.
+local function Redraw()
+	if not hud then return end
+	ApplyLabels()
+	ApplyBackground()
+	local step, finished, untouched, n = Tracker.step, Tracker.finished, Tracker.untouched, #Tracker.seq
+	Tracker.Refresh(true)
+	if not Priority() and #Tracker.seq == n and n > 0 then
+		Tracker.step, Tracker.finished, Tracker.untouched = step, finished, untouched
+		Render()
+	end
+end
+
+-- Look only (nil = the other one). Returns the new look.
+function Tracker.SetLook(look)
+	if look ~= "classic" and look ~= "minimal" then look = Classic() and "minimal" or "classic" end
+	ns.db.hud.style = look
+	Redraw()
+	return look
+end
+
+-- Mode only (nil = the other one). Returns the new mode.
+function Tracker.SetMode(mode)
+	if mode ~= "sequence" and mode ~= "priority" then mode = Priority() and "sequence" or "priority" end
+	ns.db.hud.mode = mode
+	Redraw()
+	return mode
+end
+
+-- Both at once, the two original pairings: "classic" = step-by-step in the
+-- classic look, "minimal" = dynamic in the minimal look (nil = the other).
 function Tracker.SetStyle(style)
 	if style ~= "classic" and style ~= "minimal" then
 		style = Classic() and "minimal" or "classic"

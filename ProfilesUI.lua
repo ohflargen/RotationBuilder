@@ -25,7 +25,7 @@ local listOffset = 0
 local bestBtn, statBtn, recBtn, clearBtn
 local DEFAULT_WHY2 = "The order you press your spells. Fastest: copy from your test fights in tab 1."
 local levelBox, autoCB, useBtn, useNote
-local hudBtn, restartBtn, loopCB, resetCB, lockCB, combatCB, glowCB, styleBtn
+local hudBtn, restartBtn, loopCB, resetCB, lockCB, combatCB, glowCB, styleBtn, modeBtn
 
 local function Current() return ns.Profiles.Get(selected) end
 
@@ -502,17 +502,34 @@ function PUI.Create(parent)
 		ns.Tracker.UpdateGlow()
 	end)
 	glowCB:SetPoint("LEFT", restartBtn, "RIGHT", 10, 0)
-	styleBtn = MakeButton(g4, "Mode: Classic", 100, function()
-		ns.Tracker.SetStyle()
+	-- Two separate choices: what the tracker looks like, and what it shows.
+	modeBtn = MakeButton(g4, "Mode: Step-by-step", 132, function()
+		ns.Tracker.SetMode()
 		PUI.Refresh()
 	end)
-	styleBtn:SetPoint("TOPRIGHT", g4, "TOPRIGHT", 0, -40)
+	modeBtn:SetHeight(20)
+	modeBtn:SetPoint("TOPRIGHT", g4, "TOPRIGHT", 0, 0)
+	modeBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Mode: what the tracker suggests")
+		GameTooltip:AddLine("Step-by-step: the rotation profile from this window, one step after another.", 1, 1, 1, true)
+		GameTooltip:AddLine("Dynamic: a built-in priority for your class and spec that reacts to procs, cooldowns and range.", 1, 1, 1, true)
+		GameTooltip:AddLine("Click to switch. Doesn't change the look. Also /rb mode.", 0.6, 0.8, 1, true)
+		GameTooltip:Show()
+	end)
+	modeBtn:SetScript("OnLeave", GameTooltip_Hide)
+	styleBtn = MakeButton(g4, "Look: Classic", 104, function()
+		ns.Tracker.SetLook()
+		PUI.Refresh()
+	end)
+	styleBtn:SetHeight(20)
+	styleBtn:SetPoint("RIGHT", modeBtn, "LEFT", -6, 0)
 	styleBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Tracker: Classic or Dynamic")
-		GameTooltip:AddLine("Classic: your step-by-step rotation from this window, in the original look (backdrop, name, step counter, step numbers, \"repeats\" line).", 1, 1, 1, true)
-		GameTooltip:AddLine("Dynamic: a built-in priority for your class and spec that reacts to procs, cooldowns and range. Transparent, with your keybinds under the icons.", 1, 1, 1, true)
-		GameTooltip:AddLine("Click to switch. Also /rb style.", 0.6, 0.8, 1, true)
+		GameTooltip:SetText("Look: how the tracker is drawn")
+		GameTooltip:AddLine("Classic: dark backdrop, rotation name and step counter on top, \"repeats\" line.", 1, 1, 1, true)
+		GameTooltip:AddLine("Minimal: transparent, just the icons with your keybinds under them.", 1, 1, 1, true)
+		GameTooltip:AddLine("Click to switch. Doesn't change the mode. Also /rb look.", 0.6, 0.8, 1, true)
 		GameTooltip:Show()
 	end)
 	styleBtn:SetScript("OnLeave", GameTooltip_Hide)
@@ -764,7 +781,8 @@ function PUI.Refresh()
 	lockCB:SetChecked(ns.db.hud.locked)
 	combatCB:SetChecked(ns.db.hud.combatOnly)
 	glowCB:SetChecked(ns.db.hud.glowBars ~= false)
-	styleBtn:SetText(ns.db.hud.style == "minimal" and "Mode: Dynamic" or "Mode: Classic")
+	styleBtn:SetText(ns.db.hud.style == "minimal" and "Look: Minimal" or "Look: Classic")
+	modeBtn:SetText(ns.db.hud.mode == "priority" and "Mode: Dynamic" or "Mode: Step-by-step")
 
 	GuideNextStep(prof, active)
 end

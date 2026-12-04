@@ -240,18 +240,21 @@ local HELP = {
 	"|cffffff00/rb|r - open the window",
 	"|cffffff00/rb profiles|r - edit rotation profiles and the on-screen tracker",
 	"|cffffff00/rb hud|r - show/hide the on-screen sequence tracker",
-	"|cffffff00/rb mode|r - switch the tracker between dynamic priority and your step-by-step profiles",
+	"|cffffff00/rb mode [dynamic|step]|r - what the tracker suggests: dynamic priority or your step-by-step profile (the look stays)",
 	"|cffffff00/rb why|r - show how every spell in the priority is scored right now",
 	"|cffffff00/rb potions|r - toggle the low health / mana potion reminder",
 	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
 	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
 	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (warlocks: Icy Veins Affliction leveling build). /rb talents debug: what the game reports",
-	"|cffffff00/rb style [classic|dynamic]|r - switch the tracker: classic (your step-by-step rotation, original look) or dynamic (reactive priority, transparent with keybinds)",
+	"|cffffff00/rb look [classic|minimal]|r - how the tracker looks (the mode stays)",
+	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
 	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
+	"|cffffff00/rb heal|r - priest party healing panel: health bars, heals light up as people get hurt, click to cast. /rb heal lock, /rb heal test, /rb heal renew|heal|flash|shield <percent>",
+	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
 	"|cffffff00/rb last|r - detailed report of your last pull",
@@ -276,12 +279,13 @@ local function HandleSlash(msg)
 	elseif cmd == "reset" then
 		ns.Tracker.Reset()
 	elseif cmd == "mode" then
-		local hud = ns.db.hud
-		hud.mode = (hud.mode == "priority") and "sequence" or "priority"
-		ns.Print("Tracker mode:", hud.mode == "priority"
+		local want = rest:lower()
+		want = (want == "dynamic" or want == "priority") and "priority"
+			or ((want == "step" or want == "sequence" or want == "step-by-step") and "sequence") or nil
+		local mode = ns.Tracker.SetMode(want)
+		ns.Print("Tracker mode:", mode == "priority"
 			and "|cff00ff00dynamic priority|r (built-in " .. ns.Engine.SpecLabel() .. " priority)"
-			or "|cffffd100step-by-step|r (your active profile)")
-		ns.Tracker.Refresh()
+			or "|cffffd100step-by-step|r (your active profile)", "- the look stays", ns.db.hud.style == "minimal" and "minimal" or "classic")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "why" then
 		ns.UI.Show(ns.Engine.WhyReport())
@@ -296,7 +300,13 @@ local function HandleSlash(msg)
 			ns.Engine.ResetCurves()
 		end
 		ns.Print("Potion reminder at", ns.db.hud.healthPct .. "% health,", ns.db.hud.manaPct .. "% mana")
-	elseif cmd == "style" or cmd == "look" then
+	elseif cmd == "look" then
+		local want = rest:lower()
+		local look = ns.Tracker.SetLook((want == "classic" or want == "minimal") and want or nil)
+		ns.Print("Tracker look:", look == "classic" and "|cffffd100classic|r (backdrop, name, step counter)"
+			or "|cffffd100minimal|r (transparent, keybinds)", "- the mode stays", ns.db.hud.mode == "priority" and "dynamic" or "step-by-step")
+		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
+	elseif cmd == "style" then
 		local want = rest:lower()
 		if want == "dynamic" then want = "minimal" end
 		local style = ns.Tracker.SetStyle((want == "classic" or want == "minimal") and want or nil)
@@ -356,6 +366,48 @@ local function HandleSlash(msg)
 			ns.Print("Use: /rb ab <rotation A> vs <rotation B>   (e.g. /rb ab Seal & Judgement vs Crusader & Righteousness)")
 		end
 		if rest == "" or rest:lower() == "stop" then ns.UI.ShowHeadToHead() end
+	elseif cmd == "heal" then
+		local arg, num = rest:lower():match("^(%S*)%s*(%d*)$")
+		if not ns.Healer.Data() then
+			ns.Print("The healing panel is for priests so far.")
+		elseif arg == "test" then
+			ns.UI.Show(ns.Healer.Diagnostics())
+		elseif arg == "lock" then
+			ns.db.heal = ns.db.heal or {}
+			local s = ns.db.heal
+			s.locked = not s.locked
+			ns.Healer.Refresh()
+			ns.Print("Healing panel", s.locked and "locked (clicks heal, can't drag)" or "unlocked (drag to move)")
+		elseif arg ~= "" and tonumber(num) then
+			local pct = tonumber(num)
+			if pct >= 1 and pct <= 100 and ns.Healer.SetThreshold(arg, pct) then
+				ns.Print("Healing panel:", arg, "lights up below", pct .. "%")
+			else
+				ns.Print("Use: /rb heal renew|heal|flash|shield <1-100>")
+			end
+		else
+			ns.Print("Healing panel", ns.Healer.Toggle() and "shown" or "hidden",
+				"- left-click Heal, shift-left Flash Heal, right-click Renew, shift-right Shield, middle Dispel. /rb heal lock, /rb heal test")
+		end
+	elseif cmd == "alerts" or cmd == "alert" then
+		local arg, val = rest:lower():match("^(%S*)%s*(.-)$")
+		if arg == "move" then
+			ns.Print("Alerts", ns.Alerts.ToggleMove() and "unlocked: drag the box, then /rb alerts move again" or "locked in place")
+		elseif arg == "reset" then
+			ns.Alerts.Reset()
+			ns.Print("Alerts back to the default size, opacity, time and place")
+		elseif arg ~= "" and arg ~= "test" and arg ~= "on" and arg ~= "off" and arg ~= "sound" then
+			local msg = ns.Alerts.Tune(arg, val)
+			ns.Print(msg or "Use: /rb alerts size 50-200 | opacity 20-100 | time 0.5-6 | move | reset | taunt|stop|dispel | sound | on|off")
+		elseif arg == "on" or arg == "off" then
+			ns.Alerts.SetEnabled(arg == "on")
+			ns.Print("TAUNT / STOP A CAST / DISPEL alerts", arg)
+		elseif arg == "sound" then
+			ns.Print("Alert sound", ns.Alerts.ToggleSound() and "on" or "off")
+		else -- (bare /rb alerts or /rb alerts test: the Alerts tab and samples, changing nothing)
+			ns.UI.ShowAlerts()
+			ns.Alerts.Samples()
+		end
 	elseif cmd == "last" then
 		ns.UI.Show(ns.LastPullReport())
 	elseif cmd == "status" then
@@ -413,4 +465,6 @@ boot:SetScript("OnEvent", function(self, event, name)
 	ns.Recorder.Init()
 	pcall(ns.Presets.Upgrade) -- refresh suggested rotations added by older versions
 	ns.Tracker.Init()
+	ns.Healer.Init()
+	ns.Alerts.Init()
 end)

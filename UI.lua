@@ -4,6 +4,7 @@ local ADDON, ns = ...
 --   1 Test rotations  -> name a rotation, fight, compare
 --   2 Build profiles  -> turn the winner into an on-screen sequence
 --   3 Details         -> last fight and data-source status
+--   4 Alerts          -> TAUNT / stop a cast / DISPEL warnings: what, how they look
 
 local UI = {}
 ns.UI = UI
@@ -14,6 +15,7 @@ local activeTab = 1
 local currentView                -- function returning lines for the report area
 local currentView1, currentView3 -- last report chosen on tab 1 / tab 3
 local labelBox, testHint
+local alertWidgets -- tab 4 controls, refreshed from the saved settings
 
 local MIN_RANKED = 3 -- fights per rotation before it's ranked
 
@@ -123,10 +125,119 @@ local function BuildDetailsPage(page)
 end
 
 ---------------------------------------------------------------------------
+-- Tab 4: Alerts
+---------------------------------------------------------------------------
+
+local function Check(parent, label, tip, x, y, onClick)
+	local ok, c = pcall(CreateFrame, "CheckButton", nil, parent, "UICheckButtonTemplate")
+	if not ok then c = CreateFrame("CheckButton", nil, parent) end
+	c:SetSize(24, 24)
+	c:SetPoint("TOPLEFT", x, y)
+	local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	fs:SetPoint("LEFT", c, "RIGHT", 2, 0)
+	fs:SetText(label)
+	c:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
+	if tip then
+		c:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(label, 1, 1, 1)
+			GameTooltip:AddLine(tip, nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		c:SetScript("OnLeave", GameTooltip_Hide)
+	end
+	return c
+end
+
+-- A labelled slider: label and current value above, the bar below.
+local function MakeSlider(parent, label, lo, hi, step, x, y, format, onChange)
+	local ok, sl = pcall(CreateFrame, "Slider", nil, parent, "OptionsSliderTemplate")
+	if not ok then
+		sl = CreateFrame("Slider", nil, parent)
+		sl:SetOrientation("HORIZONTAL")
+		sl:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
+		local bg = sl:CreateTexture(nil, "BACKGROUND")
+		bg:SetColorTexture(0, 0, 0, 0.5)
+		bg:SetPoint("LEFT"); bg:SetPoint("RIGHT"); bg:SetHeight(6)
+	end
+	-- (the template's own labels, if any, are blanked: ours are below)
+	for _, k in ipairs({ "Low", "High", "Text" }) do
+		local fs = sl[k] or (sl.GetName and sl:GetName() and _G[sl:GetName() .. k])
+		if type(fs) == "table" and fs.SetText then fs:SetText("") end
+	end
+	sl:SetSize(190, 16)
+	sl:SetPoint("TOPLEFT", x, y - 18)
+	sl:SetMinMaxValues(lo, hi)
+	sl:SetValueStep(step)
+	if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+	local title = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title:SetPoint("TOPLEFT", x, y)
+	local function show(v) title:SetText(label .. ":  |cffffffff" .. string.format(format, v) .. "|r") end
+	sl:SetScript("OnValueChanged", function(self, v, user)
+		v = math.floor(v / step + 0.5) * step
+		show(v)
+		if user ~= false and not self.quiet then onChange(v) end
+	end)
+	function sl.Set(v)
+		sl.quiet = true
+		sl:SetValue(v)
+		sl.quiet = false
+		show(v)
+	end
+	return sl
+end
+
+local function RefreshAlerts()
+	if not alertWidgets then return end
+	local s, w = ns.Alerts.Get(), alertWidgets
+	w.on:SetChecked(s.enabled)
+	w.sound:SetChecked(s.sound)
+	w.taunt:SetChecked(not s.off.taunt)
+	w.stop:SetChecked(not s.off.stop)
+	w.dispel:SetChecked(not s.off.dispel)
+	w.size.Set(s.size)
+	w.alpha.Set(s.alpha)
+	w.hold.Set(s.hold)
+	w.move:SetText(ns.Alerts.Moving() and "Lock in place" or "Move")
+end
+
+local function BuildAlertsPage(page)
+	local A = ns.Alerts
+	Text(page, "GameFontHighlight",
+		"Big text in the middle of the screen when you should act right now. Nothing to set up: these only change what you see.",
+		0, 0, 652)
+	local w = {}
+	alertWidgets = w
+	local function set(key, v) A.Get()[key] = v end
+	local function kind(k) return function(v) A.Get().off[k] = (not v) or nil; A.Samples() end end
+
+	w.on = Check(page, "Alerts on", "Switch all of them on or off.", 0, -26, function(v) A.SetEnabled(v) end)
+	w.sound = Check(page, "Soft click with each alert", "A quiet sound. Off by default.", 0, -50, function(v) set("sound", v); A.Preview() end)
+	w.taunt = Check(page, "TAUNT", "You're tanking in a group and a mob turns on someone else, with your taunt ready.", 0, -84, kind("taunt"))
+	w.stop = Check(page, "Stop a cast (Shield Bash, Hammer of Justice...)",
+		"An enemy casting at you, or your target, starts a cast you can stop, with your interrupt or stun ready.", 0, -108, kind("stop"))
+	w.dispel = Check(page, "DISPEL", "Someone in your group gets a debuff your class can remove.", 0, -132, kind("dispel"))
+
+	w.size = MakeSlider(page, "Size", 50, 200, 5, 340, -28, "%d%%", function(v) A.Tune("size", v) end)
+	w.alpha = MakeSlider(page, "Opacity", 20, 100, 5, 340, -72, "%d%%", function(v) A.Tune("opacity", v) end)
+	w.hold = MakeSlider(page, "Shown for", 0.5, 6, 0.5, 340, -116, "%.1f s", function(v) A.Tune("time", v) end)
+
+	local b1 = MakeButton(page, "Show samples", 110, function() A.Samples() end)
+	b1:SetPoint("TOPLEFT", 0, -166)
+	w.move = MakeButton(page, "Move", 110, function() A.ToggleMove(); RefreshAlerts() end)
+	w.move:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+	local b3 = MakeButton(page, "Reset look", 100, function() A.Reset(); RefreshAlerts() end)
+	b3:SetPoint("LEFT", w.move, "RIGHT", 6, 0)
+	local hint = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("LEFT", b3, "RIGHT", 10, 0)
+	hint:SetText("Move shows a box to drag; click again to lock it.")
+end
+
+---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
 
-local TAB_NAMES = { "1   Test rotations", "2   Build profiles", "3   Details" }
+local TAB_NAMES = { "1   Test rotations", "2   Build profiles", "3   Details", "4   Alerts" }
 
 local function Create()
 	frame = CreateFrame("Frame", "RotationBuilderFrame", UIParent, "BasicFrameTemplateWithInset")
@@ -151,9 +262,9 @@ local function Create()
 	title:SetText("RotationBuilder")
 
 	for i, name in ipairs(TAB_NAMES) do
-		local t = MakeButton(frame, name, 160, function() UI.SelectTab(i) end)
+		local t = MakeButton(frame, name, 150, function() UI.SelectTab(i) end)
 		t:SetHeight(26)
-		t:SetPoint("TOPLEFT", 14 + (i - 1) * 166, -30)
+		t:SetPoint("TOPLEFT", 14 + (i - 1) * 163, -30)
 		tabs[i] = t
 	end
 	local rule = frame:CreateTexture(nil, "ARTWORK")
@@ -162,7 +273,7 @@ local function Create()
 	rule:SetPoint("TOPRIGHT", -14, -60)
 	rule:SetHeight(1)
 
-	for i = 1, 3 do
+	for i = 1, #TAB_NAMES do
 		local p = CreateFrame("Frame", nil, frame)
 		p:SetPoint("TOPLEFT", 14, -68)
 		p:SetPoint("BOTTOMRIGHT", -14, 12)
@@ -186,6 +297,7 @@ local function Create()
 	BuildTestPage(pages[1])
 	ns.ProfilesUI.Create(pages[2])
 	BuildDetailsPage(pages[3])
+	BuildAlertsPage(pages[4])
 end
 
 function UI.SelectTab(i)
@@ -209,6 +321,11 @@ function UI.SelectTab(i)
 		SetLines(currentView())
 	elseif i == 2 then
 		ns.ProfilesUI.Refresh()
+	elseif i == 4 then
+		RefreshAlerts()
+		DockReport(pages[4], 200)
+		currentView = ns.Alerts.Status
+		SetLines(currentView())
 	else
 		DockReport(pages[3], 30)
 		currentView = currentView3 or ns.LastPullReport
@@ -241,6 +358,10 @@ end
 -- Head-to-head test results (ABTest.lua); stays current after each pull.
 function UI.ShowHeadToHead()
 	UI.Show(ns.AB.Report, 1)
+end
+
+function UI.ShowAlerts()
+	UI.SelectTab(4)
 end
 
 function UI.ShowProfiles()
