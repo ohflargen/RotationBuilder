@@ -359,7 +359,7 @@ function E.Rebuild()
 	wipe(knownCache)
 	wipe(list)
 	local class = Classify()
-	local spec = ns.GetSpec()
+	local spec = ns.PlaySpec()
 	E.builtSpec, E.builtClass = spec, class
 	local data, key, default = ns.Priorities.For(class, spec)
 	local nice = SPEC_NAMES[key or ""] or (key and (key:sub(1, 1):upper() .. key:sub(2))) or "?"
@@ -553,7 +553,7 @@ function E.Update()
 	if t - specCheck > 2 then
 		specCheck = t
 		local _, class = UnitClass("player")
-		if ns.GetSpec() ~= E.builtSpec or class ~= E.builtClass then E.Rebuild() end
+		if ns.PlaySpec() ~= E.builtSpec or class ~= E.builtClass then E.Rebuild() end
 	end
 	local ctx = Context()
 	if ctx.target then ctx.melee = PlayerInMelee(list) end -- (not `and/or`: false must stay false)

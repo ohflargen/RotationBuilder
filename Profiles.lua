@@ -106,7 +106,7 @@ function P.MissingSpells(prof)
 end
 
 function P.ForLevel(level)
-	local spec = ns.GetSpec()
+	local spec = ns.PlaySpec()
 	-- Highest level wins, then spec-specific, then item versions (only usable
 	-- while you carry the items), then alphabetical.
 	local best, bestKey

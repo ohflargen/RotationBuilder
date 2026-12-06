@@ -30,7 +30,11 @@ local REPEAT = { taunt = 4, stop = 2, dispel = 6 } -- don't repeat the same aler
 A.TAUNTS = {
 	WARRIOR = { 355, 694 },  -- Taunt, Mocking Blow
 	DRUID = { 6795 },        -- Growl
+	PALADIN = { 20271 },     -- Judgement: taunts with Seal of Fury up (WoW Forever)
 }
+-- A taunt that only works with this Seal on: not known -> no taunt; not up
+-- -> the alert says to put it on first.
+A.TAUNT_SEAL = { PALADIN = 1311649 } -- Seal of Fury
 -- Spells that stop a cast (interrupts and stuns), best first.
 A.SHIELD_BASH = 72
 A.STOPS = {
@@ -49,7 +53,7 @@ A.DISPELS = {
 	SHAMAN = { Poison = { 526 }, Disease = { 2870 } },
 }
 local TANK_FORMS = { 71, 5487, 9634 }    -- Defensive Stance, Bear Form, Dire Bear Form
-local TANK_AURAS = { 25780 }             -- Righteous Fury
+local TANK_AURAS = { 25780, 1311649 }    -- Righteous Fury, Seal of Fury
 
 local COLORS = { taunt = { 1, 0.25, 0.2 }, stop = { 1, 0.6, 0.1 }, dispel = { 0.75, 0.45, 1 } }
 
@@ -274,6 +278,13 @@ function A.CheckTaunt()
 	if not (InGroup() and A.Tanking()) then return end
 	local taunt = Known(A.TAUNTS[Class() or ""])
 	if not taunt or not Ready(taunt) then return end
+	local how = ns.SpellName(taunt)
+	local seal = A.TAUNT_SEAL[Class() or ""]
+	if seal then
+		if not ns.Profiles.Knows(seal) then return end
+		local up = ns.Healer and ns.Healer.HasAura("player", "HELPFUL", ns.SpellName(seal))
+		if up ~= true then how = ns.SpellName(seal) .. ", then " .. how end
+	end
 	for _, u in ipairs(EnemyUnits()) do
 		if Hostile(u) then
 			local v = Victim(u)
@@ -284,7 +295,7 @@ function A.CheckTaunt()
 					role = ok and R(r) and r or nil
 				end
 				if role ~= "TANK" then -- (another tank holding it is fine)
-					A.Show("taunt", fmt("TAUNT!  %s is on %s", Name(u), Name(v)), KeyFor(u))
+					A.Show("taunt", fmt("TAUNT!  %s is on %s  (%s)", Name(u), Name(v), how), KeyFor(u))
 				end
 			end
 		end

@@ -68,7 +68,7 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
 	[19740] = "Blessing of Might", [25780] = "Righteous Fury", [879] = "Exorcism", [2812] = "Holy Wrath",
 	[20271] = "Judgement", [26573] = "Consecration", [24275] = "Hammer of Wrath", [20925] = "Holy Shield",
-	[10333] = "Holy Strike", [679] = "Holy Strike", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
+	[10333] = "Holy Strike", [679] = "Holy Strike", [1311649] = "Seal of Fury", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -137,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "Survival.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -640,7 +640,7 @@ do
 	function UnitClass() return "Paladin", "PALADIN" end
 	local pa, ps, pm = ns.Presets.Install()
 	print("paladin added", pa, "missing", table.concat(pm, ","))
-	assert(pa == 9 and #pm == 0, "9 paladin presets")
+	assert(pa == 11 and #pm == 0, "11 paladin presets")
 	for _, def in ipairs(ns.Presets.PALADIN) do
 		for _, id in ipairs(def.spells) do
 			assert(not ns.Watch.IsWatched(id), def.name .. ": long buffs aren't steps")
@@ -666,12 +666,65 @@ do
 	knows[24275] = true
 	assert(at(46, "Retribution") == "Ret: Hammer of Wrath")
 	knows[25780] = true
-	assert(at(30, "Protection") == "Judgement & Exorcism", "Prot rotations start at 33")
+	assert(at(8, "Protection") == "Prot: Righteousness", "Prot from 6, got " .. tostring(at(8, "Protection")))
+	assert(at(12, "Protection") == "Prot: Righteousness", "no Seal of Fury yet")
+	knows[1311649] = true
+	assert(at(12, "Protection") == "Prot: Seal of Fury", "Seal of Fury from 10")
+	assert(at(12, "Retribution") == "Crusader & Righteousness", "Seal of Fury is for tanking only")
+	assert(at(30, "Protection") == "Prot: Consecration", "Prot: Consecration from 20 (Consecration optional)")
 	assert(at(35, "Protection") == "Prot: Consecration")
 	assert(at(42, "Protection") == "Prot: Consecration", "no Holy Shield talent yet")
 	knows[20925] = true
 	assert(at(42, "Protection") == "Prot: Holy Shield")
 	print("  auto-switch ok")
+
+	-- the weapon picks the spec: shield = Protection, two-hander = Retribution
+	local inv, oldLevel = {}, level
+	GetInventoryItemID = function(_, slot) return inv[slot] end
+	C_Item = { GetItemInfoInstant = function(id)
+		return id, "Weapon", "x", ({ "INVTYPE_2HWEAPON", "INVTYPE_WEAPON", "INVTYPE_SHIELD" })[id]
+	end }
+	assert(ns.WeaponKind() == "other" and ns.PlaySpec() == mockSpec, "nothing equipped: talents")
+	inv = { [16] = 1 }
+	assert(ns.WeaponKind() == "twohand" and ns.PlaySpec() == "Retribution")
+	assert(at(8, "No spec") == "Crusader & Righteousness")
+	inv = { [16] = 2, [17] = 3 }
+	assert(ns.WeaponKind() == "shield" and at(8, "No spec") == "Prot: Righteousness", "shield: Prot at 8")
+	assert(at(12, "No spec") == "Prot: Seal of Fury", "shield at 12: Seal of Fury")
+	assert(at(24, "Retribution") == "Prot: Consecration", "the shield wins over talents")
+	inv = { [16] = 2 }
+	assert(at(8, "No spec") == "Crusader & Righteousness", "one-hander alone: talents decide")
+	inv = { [16] = 2, [17] = 3 }
+	SlashCmdList.ROTATIONBUILDER("spec ret")
+	assert(ns.SpecSetting() == "Retribution" and at(8, "No spec") == "Crusader & Righteousness", "/rb spec ret")
+	SlashCmdList.ROTATIONBUILDER("spec talents")
+	assert(ns.PlaySpec() == "No spec", "/rb spec talents")
+	SlashCmdList.ROTATIONBUILDER("spec weapon")
+	assert(ns.PlaySpec() == "Protection" and ns.PlaySpecText():find("shield"), "/rb spec weapon")
+	-- swapping weapons switches the tracker
+	level = 8; ns.db.hud.shown = true
+	ns.Tracker.Refresh()
+	inv = { [16] = 1 }
+	fire("PLAYER_EQUIPMENT_CHANGED")
+	assert(ns.Tracker.lastActive == "Crusader & Righteousness", "two-hander on: Ret rotation, got " .. tostring(ns.Tracker.lastActive))
+	inv = { [16] = 2, [17] = 3 }
+	fire("PLAYER_EQUIPMENT_CHANGED")
+	assert(ns.Tracker.lastActive == "Prot: Righteousness", "shield on: Prot rotation")
+	-- warriors still go by talents
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	assert(ns.PlaySpec() == mockSpec, "warriors: talents")
+	UnitClass = function() return "Paladin", "PALADIN" end
+	inv = {}; GetInventoryItemID, C_Item = nil, nil
+	level = oldLevel
+	-- a new suggested rotation shows up once for players who have the others
+	ns.Profiles.Delete("Prot: Righteousness")
+	ns.db.presetsAdded = {}
+	assert(ns.Presets.Upgrade() >= 1 and ns.Profiles.Get("Prot: Righteousness"), "new preset installed")
+	ns.Profiles.Delete("Prot: Righteousness")
+	ns.Presets.Upgrade()
+	assert(not ns.Profiles.Get("Prot: Righteousness"), "deleted stays deleted")
+	ns.Presets.Install("Prot: Righteousness")
+	print("  weapon spec ok")
 
 	-- an installed older copy (Blessing of Might as a step) is brought up to date
 	local sj = ns.Profiles.Get("Seal & Judgement")
@@ -727,7 +780,7 @@ do
 	assert(not W.IsWatched(20271) and not W.IsWatched(21084), "Judgement and Seals stay in the rotation")
 	knows[465] = true; ns.knownByName = nil
 	local items = W.Entries()
-	assert(#items == 2 and items[1].id == 19740 and items[2].id == 465, "Ret: Blessing + Aura, got " .. #items)
+	assert(#items == 3 and items[1].id == 19740 and items[2].id == 465 and items[3].entry.avoid, "Ret: Blessing + Aura + Righteous Fury warning, got " .. #items)
 	mockSpec = "Protection"
 	assert(#W.Entries() == 3, "Prot also watches Righteous Fury")
 	mockSpec = "Retribution"
@@ -748,7 +801,15 @@ do
 	buffs = {}
 	T.Refresh()
 	local wItems, wIcons = T._Watch()
-	assert(#wItems == 2 and wIcons[1].state == "missing" and wIcons[1].shown, "watch icons drawn")
+	assert(#wItems == 3 and wIcons[1].state == "missing" and wIcons[1].shown, "watch icons drawn")
+	assert(wIcons[3].state == "fine" and not wIcons[3].shown, "Righteous Fury off: no warning")
+	buffs = { "Righteous Fury" }
+	assert(W.State(items[3]) == "fine", "solo: Righteous Fury is harmless")
+	IsInGroup = function() return true end
+	T.UpdateWatch()
+	assert(wIcons[3].state == "wrong" and wIcons[3].shown and wIcons[3].time:GetText() == "!", "in a group, Ret with Righteous Fury: warning")
+	IsInGroup = nil; buffs = {}
+	T.UpdateWatch()
 	assert(wIcons[1].time:GetText() == "!", "missing shows !")
 	local hud = T.Widgets()
 	assert(hud.h > 26 + 36 * 1.25 + 34, "HUD taller with the watch row")
@@ -1152,7 +1213,22 @@ do
 	local hud, chain, title, status = T.Widgets()
 	assert(title:IsShown() and status:IsShown(), "classic: name and step counter shown")
 	assert(title:GetText() == "Charge, Rend, Overpower", "classic: rotation name, got " .. tostring(title:GetText()))
+	-- out of combat with no enemy targeted it rests: nothing lit, "ready"
+	assert(T.Resting() and status:GetText():find("ready"), "resting: ready, got " .. tostring(status:GetText()))
+	assert(not chain.nodes[1].ring:IsShown(), "resting: no step lit")
+	mockTarget = true; fire("PLAYER_TARGET_CHANGED")
+	assert(not T.Resting(), "enemy targeted: awake")
 	assert(status:GetText():find("/"), "classic: step counter, got " .. tostring(status:GetText()))
+	assert(chain.nodes[T.step].ring:IsShown(), "awake: the current step is lit")
+	mockTarget = false; fire("PLAYER_TARGET_CHANGED")
+	assert(status:GetText():find("ready"), "target dropped: resting again")
+	local oldCombat = UnitAffectingCombat
+	UnitAffectingCombat = function() return true end
+	fire("PLAYER_REGEN_DISABLED")
+	assert(status:GetText():find("/"), "in combat: awake without a target")
+	UnitAffectingCombat = oldCombat
+	fire("PLAYER_REGEN_ENABLED")
+	assert(status:GetText():find("ready"), "fight over: resting")
 	assert(chain.keybinds and chain.nodes[1].num:GetText() ~= 1, "classic: keys under the icons, not step numbers")
 	assert(chain.loopLine:IsShown(), "classic: repeats bracket")
 	assert(hud.bg._alpha and hud.bg._alpha > 0, "classic: backdrop")
@@ -1418,6 +1494,24 @@ do
 	A.lastText = nil
 	A.CheckTaunt()
 	assert(A.lastText and A.lastText:find("TAUNT") and A.lastText:find("Gnoll Brute is on Scabs"), "taunt alert: " .. tostring(A.lastText))
+	-- paladins: Judgement taunts while Seal of Fury is up (this client)
+	UnitClass = function() return "Paladin", "PALADIN" end
+	names[1311649], names[20271] = "Seal of Fury", "Judgement"
+	knows[20271] = true; ns.knownByName = nil
+	A.lastText = nil; now = now + 5; A.CheckTaunt()
+	assert(A.lastText == nil, "no Seal of Fury learned: no taunt")
+	knows[1311649] = true; ns.knownByName = nil
+	local oldHas = ns.Healer.HasAura
+	local sealUp = false
+	ns.Healer.HasAura = function(u, f, n) if n == "Seal of Fury" then return sealUp end return oldHas(u, f, n) end
+	A.lastText = nil; now = now + 5; A.CheckTaunt()
+	assert(A.lastText and A.lastText:find("%(Seal of Fury, then Judgement%)"), "seal down: " .. tostring(A.lastText))
+	sealUp = true
+	A.lastText = nil; now = now + 5; A.CheckTaunt()
+	assert(A.lastText and A.lastText:find("%(Judgement%)"), "seal up: " .. tostring(A.lastText))
+	ns.Healer.HasAura = oldHas
+	knows[1311649], knows[20271] = nil, nil; ns.knownByName = nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
 	A.lastText = nil
 	A.CheckTaunt()
 	assert(A.lastText == nil, "not repeated straight away")
@@ -1567,5 +1661,99 @@ do
 	IsPlayerSpell = nil; ns.knownByName = nil
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  alerts ok")
+end
+
+------------------------------------------------------------------ survival
+print("== survival")
+do
+	local SV, T = ns.Survival, ns.Tracker
+	UnitClass = function() return "Paladin", "PALADIN" end
+	names[635], names[498], names[633], names[853] = "Holy Light", "Divine Protection", "Lay on Hands", "Hammer of Justice"
+	local knows = { [635] = true, [853] = true, [498] = true, [633] = true }
+	IsPlayerSpell = function(id) return knows[id] or false end
+	ns.knownByName = nil
+	local cds, noMana, debuffs = {}, false, {}
+	C_Spell.GetSpellCooldown = function(name)
+		local c = cds[name]
+		return c and { startTime = c[1], duration = c[2] } or { startTime = 0, duration = 0 }
+	end
+	C_Spell.IsSpellUsable = function(name) if noMana and name == "Holy Light" then return false, true end return true, false end
+	local oldAura = UnitAura
+	UnitAura = function(u, i, f) if u == "player" and f == "HARMFUL" then return debuffs[i] end return oldAura(u, i, f) end
+	local oldLockdown = InCombatLockdown
+	local fighting = true
+	InCombatLockdown = function() return fighting end
+	mockTarget = true
+	UnitCanAttack = function() return mockTarget end
+	ns.db.hud.shown = true
+	T.Refresh()
+	local hud = T.Widgets()
+	hud:Show()
+	local function pick() local r = SV.Update(); return r and r.id end
+
+	mockHealth = 900
+	assert(pick() == nil and not hud.save.shown, "healthy: nothing")
+	mockHealth = 450 -- 45%: stun first, so Holy Light isn't knocked back
+	assert(pick() == 853 and hud.save.shown and hud.save.spellID == 853, "low: Hammer of Justice first")
+	assert(hud.save.key:GetText() ~= nil, "key under the icon")
+	cds["Hammer of Justice"] = { now, 60 }
+	assert(pick() == 635, "Hammer used: Holy Light")
+	mockTarget = false; cds["Hammer of Justice"] = nil
+	assert(pick() == 635, "no target to stun: Holy Light")
+	mockTarget = true
+	UnitCastingInfo = function(u) if u == "player" then return "Holy Light" end end
+	assert(pick() == nil and not hud.save.shown, "while casting: hidden")
+	UnitCastingInfo = nil
+	mockHealth = 200 -- 20%: Divine Protection
+	assert(pick() == 498, "danger: Divine Protection")
+	debuffs = { "Forbearance" }
+	assert(pick() == 853, "Forbearance: no Divine Protection")
+	debuffs = {}
+	mockHealth = 100 -- 10%: Lay on Hands
+	assert(pick() == 633, "critical: Lay on Hands")
+	cds["Lay on Hands"] = { now, 600 }
+	assert(pick() == 498, "Lay on Hands used: the next rung")
+	cds = { ["Divine Protection"] = { now, 300 }, ["Lay on Hands"] = { now, 600 }, ["Hammer of Justice"] = { now, 60 } }
+	noMana = true
+	assert(pick() == nil, "out of mana and everything used: nothing to show")
+	noMana = false; cds = {}
+	mockHealth = 450
+	fighting = false
+	assert(pick() == nil, "out of combat: hidden")
+	fighting = true
+	-- the glow follows it; with a cast to stop too, both show side by side
+	assert(pick() == 853)
+	SV.Settings().low = 40
+	assert(pick() == nil, "threshold lowered to 40%")
+	SlashCmdList.ROTATIONBUILDER("survival 60")
+	assert(SV.Settings().low == 60 and pick() == 853, "/rb survival 60")
+	SlashCmdList.ROTATIONBUILDER("survival off")
+	assert(not SV.Settings().on and pick() == nil, "/rb survival off")
+	SlashCmdList.ROTATIONBUILDER("survival on")
+	assert(SV.Settings().on and pick() == 853, "/rb survival on")
+	local th = SV.Thresholds()
+	assert(th.low == 60 and th.danger == 30 and th.critical == 18)
+	local st = table.concat(SV.Status(), "\n")
+	assert(st:find("Lay on Hands") and st:find("below 60%%"), "status lines")
+	-- other classes: no ladder yet
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	assert(pick() == nil and not SV.Available())
+	UnitClass = function() return "Paladin", "PALADIN" end
+	-- preview shows the last rung out of combat
+	fighting = false; mockHealth = 1000
+	hud:Show() -- (the tests' Warrior detour emptied the rotation)
+	SV.Preview()
+	assert(SV.Current() and SV.Current().id == 635 and hud.save.shown, "preview " .. tostring(SV.Current() and SV.Current().id) .. " " .. tostring(hud.save.shown) .. " " .. tostring(hud.shown))
+	now = now + 5; runTimers()
+	assert(not hud.save.shown, "preview ends")
+	SV.Settings().low = 50
+
+	InCombatLockdown = oldLockdown
+	UnitAura = oldAura
+	C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable = nil, nil
+	IsPlayerSpell = nil; ns.knownByName = nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	mockHealth, mockTarget = 1000, false
+	print("  survival ok")
 end
 print("ALL CHECKS PASSED")

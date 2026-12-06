@@ -98,6 +98,62 @@ function ns.GetSpec()
 	return (ok and result) or "No spec"
 end
 
+-- What you're holding: "shield", "twohand" or "other" (one-hander, off-hand
+-- item, nothing).
+local function EquipLoc(slot)
+	local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+	if not id then return nil end
+	local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+	if not f then return nil end
+	local ok, _, _, _, loc = pcall(f, id)
+	return ok and loc or nil
+end
+function ns.WeaponKind()
+	if IsEquippedItemType then
+		local ok, v = pcall(IsEquippedItemType, "Shields")
+		if ok and v then return "shield" end
+	end
+	if EquipLoc(17) == "INVTYPE_SHIELD" then return "shield" end
+	if EquipLoc(16) == "INVTYPE_2HWEAPON" then return "twohand" end
+	return "other"
+end
+
+-- Classes whose rotations follow the weapon: a shield means you tank, a
+-- two-hander means you deal damage. Talents can't tell before level 10 or
+-- so, and a paladin swaps between the two while levelling.
+ns.WEAPON_SPEC = {
+	PALADIN = { shield = "Protection", twohand = "Retribution" },
+}
+ns.SPEC_CHOICES = { weapon = true, talents = true, Protection = true, Retribution = true }
+
+-- This character's setting: "weapon" (default), "talents", or a spec name.
+function ns.SpecSetting()
+	local s = ns.db and ns.db.specBy and ns.db.specBy[ns.CharKey()]
+	return ns.SPEC_CHOICES[s or ""] and s or "weapon"
+end
+
+-- The spec rotations and the watch row are picked for. Your talent spec,
+-- except for a class in WEAPON_SPEC: there your weapon decides (or what you
+-- set with /rb spec). The second value says why, for messages.
+function ns.PlaySpec()
+	local _, class = UnitClass("player")
+	local map = ns.WEAPON_SPEC[class or ""]
+	if not map then return ns.GetSpec(), "talents" end
+	local s = ns.SpecSetting()
+	if s == "talents" then return ns.GetSpec(), "talents" end
+	if s ~= "weapon" then return s, "set" end
+	local kind = ns.WeaponKind()
+	if map[kind] then return map[kind], kind end
+	return ns.GetSpec(), "talents"
+end
+
+local REASON = { shield = "you have a shield on", twohand = "you have a two-hander on",
+	set = "set with /rb spec", talents = "from your talents" }
+function ns.PlaySpecText()
+	local spec, why = ns.PlaySpec()
+	return spec .. " (" .. (REASON[why] or why) .. ")"
+end
+
 -- Active (non-passive) spells in the player's spellbook, sorted by ID.
 function ns.ScanKnownSpells()
 	local list = {}
@@ -201,6 +257,7 @@ local function InitDB()
 	db.profiles = db.profiles or {}
 	db.active = db.active or {}
 	db.autoProfile = db.autoProfile or {}
+	db.specBy = db.specBy or {}
 	db.newSpells = db.newSpells or {}
 	db.hud = db.hud or {}
 	local hud = db.hud
@@ -249,12 +306,14 @@ local HELP = {
 	"|cffffff00/rb look [classic|minimal]|r - how the tracker looks (the mode stays)",
 	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
+	"|cffffff00/rb spec [weapon|talents|prot|ret]|r - paladins: pick rotations by weapon (shield = Protection, two-hander = Retribution; the default), by talents, or always one spec",
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
 	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
 	"|cffffff00/rb heal|r - priest party healing panel: health bars, heals light up as people get hurt, click to cast. /rb heal lock, /rb heal test, /rb heal renew|heal|flash|shield <percent>",
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
+	"|cffffff00/rb survival [on|off|<20-95>|test]|r - green-ringed icon beside the tracker when your health is low: what to press to stay alive (paladins for now). The number is the health % where it starts",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
 	"|cffffff00/rb last|r - detailed report of your last pull",
@@ -287,6 +346,29 @@ local function HandleSlash(msg)
 			and "|cff00ff00dynamic priority|r (built-in " .. ns.Engine.SpecLabel() .. " priority)"
 			or "|cffffd100step-by-step|r (your active profile)", "- the look stays", ns.db.hud.style == "minimal" and "minimal" or "classic")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
+	elseif cmd == "spec" then
+		local w = rest:lower()
+		local pick = (w == "weapon" or w == "auto") and "weapon" or (w == "talents" or w == "talent") and "talents"
+			or (w:find("^prot") or w == "tank") and "Protection" or (w:find("^ret") or w == "dps") and "Retribution" or nil
+		local _, class = UnitClass("player")
+		if not ns.WEAPON_SPEC[class or ""] then
+			ns.Print("Rotations follow your talent spec:", ns.GetSpec())
+		else
+			if pick then ns.db.specBy[ns.CharKey()] = pick end
+			ns.Print("Rotations are picked for", ns.PlaySpecText())
+			if not pick then
+				ns.Print("|cffffff00/rb spec weapon|r (shield = Protection, two-hander = Retribution), |cffffff00/rb spec talents|r, |cffffff00/rb spec prot|r or |cffffff00/rb spec ret|r")
+			end
+			ns.Tracker.Refresh(true)
+		end
+	elseif cmd == "survival" or cmd == "survive" then
+		local s, w = ns.Survival.Settings(), rest:lower()
+		local n = tonumber(w)
+		if w == "on" or w == "off" then s.on = (w == "on")
+		elseif n and n >= 20 and n <= 95 then s.low = math.floor(n)
+		elseif w == "test" then ns.Survival.Preview() end
+		ns.Survival.Update()
+		ns.UI.ShowAlerts() -- the Alerts tab: settings, and what each rung would do now
 	elseif cmd == "why" then
 		ns.UI.Show(ns.Engine.WhyReport())
 	elseif cmd == "potions" then
@@ -467,4 +549,5 @@ boot:SetScript("OnEvent", function(self, event, name)
 	ns.Tracker.Init()
 	ns.Healer.Init()
 	ns.Alerts.Init()
+	ns.Survival.Init()
 end)

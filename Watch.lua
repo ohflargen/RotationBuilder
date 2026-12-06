@@ -28,6 +28,9 @@ W.LIST = {
 			note = "Keep an Aura on: Devotion while levelling, Retribution once you have it. Auras last until you change them." },
 		{ ids = { 25780 }, spec = "Protection",
 			note = "Righteous Fury: on while you tank, for the extra threat." },
+		-- (`avoid`: shown only while it's up, and only in a group)
+		{ ids = { 25780 }, spec = "Retribution", avoid = true,
+			note = "Righteous Fury is on but you're not tanking: in a group it pulls mobs off your tank. Right-click the buff to cancel it." },
 	},
 	PRIEST = {
 		{ ids = { 1243, 21562 }, note = "Power Word: Fortitude." },
@@ -78,7 +81,7 @@ end
 
 -- The groups to show: ones you know a spell from, for your spec.
 function W.Entries()
-	local out, spec = {}, ns.GetSpec()
+	local out, spec = {}, ns.PlaySpec()
 	for _, e in ipairs(W.LIST[Class() or ""] or {}) do
 		if not e.spec or e.spec == spec then
 			local first
@@ -119,9 +122,19 @@ local function PlayerBuffs()
 	return up
 end
 
--- State of one group: "up" / "low" / "missing" / "unknown", the spell to
+-- State of one group: "up" / "low" / "missing" / "unknown" (or for an
+-- `avoid` entry "wrong" / "fine"), the spell to
 -- show, and seconds left (nil when it has no timer or can't be read).
 function W.State(item)
+	if item.entry.avoid then
+		-- "wrong" while it's up in a group, else "fine" (the icon hides)
+		local buffs = PlayerBuffs() or lastSeen
+		local grouped = IsInGroup and IsInGroup()
+		for _, sid in ipairs(item.entry.ids) do
+			if grouped and buffs[ns.SpellName(sid)] then return "wrong", sid end
+		end
+		return "fine", item.id
+	end
 	local buffs = PlayerBuffs()
 	local hidden = buffs == nil
 	if hidden then buffs = lastSeen end

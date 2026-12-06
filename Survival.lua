@@ -1,0 +1,186 @@
+local ADDON, ns = ...
+
+-- Survival icon: when your health drops in a fight, a green-ringed icon
+-- beside the rotation tracker shows the one thing to press to stay alive
+-- (and to rest less between pulls). Like the stop-a-cast icon it's extra:
+-- your place in the rotation doesn't change.
+--
+-- Each class has a short ladder, checked top to bottom; the first rung whose
+-- health threshold you're under and whose spell is ready right now wins.
+-- Cooldowns move you down the ladder on their own: after Hammer of Justice
+-- the icon turns to Holy Light, which then lands while the mob is stunned.
+
+local S = {}
+ns.Survival = S
+
+-- Health thresholds (percent): low = heal yourself, danger = bigger
+-- defensive, critical = last resort. Only `low` is a setting; the other
+-- two sit below it.
+local DEFAULTS = { on = true, low = 50 }
+local function Settings()
+	ns.db.survival = ns.db.survival or {}
+	local s = ns.db.survival
+	for k, v in pairs(DEFAULTS) do if s[k] == nil then s[k] = v end end
+	return s
+end
+S.Settings = Settings
+
+-- Rungs: id (rank 1; any rank counts), at = "low" / "danger" / "critical",
+-- target = needs a hostile target, notWith = skip while you have this debuff,
+-- why = shown in /rb survival.
+local HOLY_LIGHT, HOJ, DIVINE_PROT, LAY_ON_HANDS = 635, 853, 498, 633
+S.LADDER = {
+	PALADIN = {
+		{ id = LAY_ON_HANDS, at = "critical", why = "Lay on Hands: a full heal when nothing else will do." },
+		{ id = DIVINE_PROT, at = "danger", notWith = "Forbearance",
+			why = "Divine Protection: no damage for a few seconds, then heal." },
+		{ id = HOJ, at = "low", target = true,
+			why = "Hammer of Justice: stun the mob so your Holy Light isn't knocked back." },
+		{ id = HOLY_LIGHT, at = "low", why = "Holy Light: heal yourself." },
+	},
+}
+
+local function R(v) return v ~= nil and ns.Readable(v) end
+local function Num(v) if R(v) and type(v) == "number" then return v end end
+
+function S.Thresholds()
+	local low = Settings().low
+	return { low = low, danger = math.floor(low / 2), critical = math.floor(low * 0.3) }
+end
+
+local function HealthPct()
+	local cur, max = Num(UnitHealth("player")), Num(UnitHealthMax("player"))
+	if cur and max and max > 0 then return cur / max * 100 end
+end
+
+local function InCombat()
+	return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+end
+
+-- A debuff on you by name; nil when hidden.
+local function HasDebuff(name)
+	for i = 1, 40 do
+		local n
+		if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HARMFUL")
+			if not ok then return nil end
+			if not a then return false end
+			n = a.name
+		elseif UnitAura then
+			local ok, x = pcall(UnitAura, "player", i, "HARMFUL")
+			if not ok then return nil end
+			if x == nil then return false end
+			n = x
+		else
+			return nil
+		end
+		if not R(n) then return nil end
+		if n == name then return true end
+	end
+	return false
+end
+
+-- Known, off cooldown, and enough mana (unreadable answers count as yes).
+local function CanCast(id)
+	if not ns.Profiles.Knows(id) then return false end
+	local T = ns.Tracker
+	if T.OnCooldown and T.OnCooldown(id) then return false end
+	local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+	if fn then
+		local ok, usable = pcall(fn, ns.SpellName(id))
+		if ok and R(usable) and not usable then return false end
+	end
+	return true
+end
+
+local function HostileTarget()
+	if not UnitExists("target") then return false end
+	local ok, v = pcall(UnitCanAttack, "player", "target")
+	return ok and R(v) and v and true or false
+end
+
+local function Casting()
+	if not UnitCastingInfo then return false end
+	local ok, name = pcall(UnitCastingInfo, "player")
+	return ok and name ~= nil
+end
+
+-- What to press now: the rung, or nil.
+function S.Pick()
+	local s = Settings()
+	if not s.on then return nil end
+	if S.preview and GetTime() < S.preview then
+		local _, class = UnitClass("player")
+		local ladder = S.LADDER[class or ""]
+		return ladder and ladder[#ladder]
+	end
+	if not InCombat() or Casting() then return nil end
+	local hp = HealthPct()
+	if not hp then return nil end
+	local _, class = UnitClass("player")
+	local th = S.Thresholds()
+	for _, rung in ipairs(S.LADDER[class or ""] or {}) do
+		if hp <= th[rung.at] and CanCast(rung.id)
+			and not (rung.target and not HostileTarget())
+			and not (rung.notWith and HasDebuff(rung.notWith)) then
+			return rung
+		end
+	end
+end
+
+local shown -- the rung on screen
+function S.Update()
+	local pick = S.Pick()
+	if pick ~= shown then
+		shown = pick
+		if ns.Tracker.ShowSurvival then ns.Tracker.ShowSurvival(pick) end
+	end
+	return pick
+end
+function S.Current() return shown end
+
+-- Show Holy Light (or your class's last rung) for 4 seconds, to see where it sits.
+function S.Preview()
+	S.preview = GetTime() + 4
+	S.Update()
+	C_Timer.After(4.05, S.Update)
+end
+
+function S.Available()
+	local _, class = UnitClass("player")
+	return S.LADDER[class or ""] ~= nil
+end
+
+function S.Status()
+	local s, th = Settings(), S.Thresholds()
+	local hp = HealthPct()
+	local lines = {
+		"Survival icon: " .. (s.on and "|cff00ff00on|r" or "|cffff6060off|r") .. string.format(
+			"   heal below %d%%, defensive below %d%%, last resort below %d%%", th.low, th.danger, th.critical),
+		"  Your health now: " .. (hp and string.format("%d%%", hp) or "hidden by the game"),
+	}
+	local _, class = UnitClass("player")
+	for _, rung in ipairs(S.LADDER[class or ""] or {}) do
+		local state = not ns.Profiles.Knows(rung.id) and "not learned"
+			or (CanCast(rung.id) and "ready" or "not ready")
+		lines[#lines + 1] = string.format("  below %d%%: %s (%s)", th[rung.at], rung.why, state)
+	end
+	if not S.Available() then lines[#lines + 1] = "  (No survival ladder for your class yet.)" end
+	return lines
+end
+
+local f = CreateFrame("Frame")
+local acc = 0
+f:SetScript("OnUpdate", function(_, dt)
+	acc = acc + dt
+	if acc < 0.2 then return end
+	acc = 0
+	if shown or InCombat() then S.Update() end
+end)
+f:SetScript("OnEvent", function() S.Update() end)
+
+function S.Init()
+	Settings()
+	f:RegisterEvent("PLAYER_REGEN_ENABLED")
+	pcall(f.RegisterUnitEvent, f, "UNIT_HEALTH", "player")
+end

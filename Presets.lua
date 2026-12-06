@@ -145,6 +145,10 @@ local EXORCISM, CONSECRATION, HAMMER_WRATH = 879, 26573, 24275
 -- Holy Strike is 679 here (rank 1, seen in recorded casts). Rotations
 -- added before v0.16.1 used 10333, the ID the Icy Veins guide names.
 local HOLY_WRATH, HOLY_SHIELD, HOLY_STRIKE, OLD_HOLY_STRIKE = 2812, 20925, 679, 10333
+-- Seal of Fury: a WoW Forever tanking Seal, learned at level 10 (the Icy
+-- Veins Protection list: "Maintain it when tanking"). Replaces Righteousness
+-- in the shield rotations.
+local SEAL_FURY = 1311649
 
 local CRUSADER_NOTE = " Opener: Seal of the Crusader, then Judgement puts Judgement of the Crusader on the target (it takes more Holy damage), then switch to your main Seal."
 local WATCH_NOTE = " Your Blessing and Aura are in the small row above the rotation: they glow when one is missing."
@@ -176,6 +180,20 @@ P.PALADIN = {
 		notes = "Seal of Righteousness up, Holy Strike and Judgement on cooldown, auto attack between." .. CRUSADER_NOTE .. WATCH_NOTE,
 	},
 	{
+		-- Picked while you have a shield on (/rb spec). Tanking wants threat
+		-- at once, so no Crusader opener: Judgement straight away.
+		name = "Prot: Righteousness", minLevel = 6, spec = "Protection", added = true,
+		spells = { SEAL_RIGHT, JUDGEMENT, HOLY_STRIKE }, loopFrom = 1,
+		optional = { HOLY_STRIKE },
+		notes = "For a shield: Seal of Righteousness up, then Judgement the moment you pull (early threat, no Crusader opener), Holy Strike on cooldown. At 10 Seal of Fury takes over (Prot: Seal of Fury)." .. WATCH_NOTE,
+	},
+	{
+		name = "Prot: Seal of Fury", minLevel = 10, spec = "Protection", added = true,
+		spells = { SEAL_FURY, JUDGEMENT, HOLY_STRIKE }, loopFrom = 1,
+		optional = { HOLY_STRIKE },
+		notes = "For a shield: Seal of Fury up (the tanking Seal, skipped while it's on), Judgement the moment you pull for early threat, Holy Strike on cooldown. If Judgement uses up the Seal, it comes straight back. Righteous Fury is in the watch row: keep it on while you tank." .. WATCH_NOTE,
+	},
+	{
 		name = "Judgement & Exorcism", minLevel = 20,
 		spells = { SEAL_CRUSADER, JUDGEMENT, SEAL_RIGHT, HOLY_STRIKE, JUDGEMENT, CONSECRATION, EXORCISM }, loopFrom = 3,
 		optional = { HOLY_STRIKE, CONSECRATION },
@@ -197,18 +215,20 @@ P.PALADIN = {
 		notes = "Hammer of Wrath shows up once the target is below 20% health. Holy Strike, Judgement and Consecration on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons." .. CRUSADER_NOTE,
 	},
 	{
-		name = "Prot: Consecration", minLevel = 33, spec = "Protection",
-		spells = { SEAL_RIGHT, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM }, loopFrom = 1,
+		name = "Prot: Consecration", minLevel = 20, oldMinLevel = 33, spec = "Protection",
+		spells = { SEAL_FURY, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM }, loopFrom = 1,
 		optional = { CONSECRATION, HOLY_STRIKE },
-		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, OLD_HOLY_STRIKE } },
-		notes = "Keep Consecration down as much as your Mana allows, Judgement as often as possible, Holy Strike on cooldown, Exorcism against Undead and Demons. Pull several mobs and let Consecration hold them. Righteous Fury is in the watch row above the rotation: keep it on while tanking.",
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, JUDGEMENT, CONSECRATION, EXORCISM, OLD_HOLY_STRIKE },
+			{ SEAL_RIGHT, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM } },
+		notes = "Seal of Fury up while you tank. Keep Consecration down as much as your Mana allows, Judgement as often as possible, Holy Strike on cooldown, Exorcism against Undead and Demons. Pull several mobs and let Consecration hold them. Righteous Fury is in the watch row above the rotation: keep it on while tanking.",
 	},
 	{
 		name = "Prot: Holy Shield", minLevel = 42, spec = "Protection",
-		spells = { SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM, HOLY_WRATH }, loopFrom = 1,
+		spells = { SEAL_FURY, HOLY_SHIELD, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM, HOLY_WRATH }, loopFrom = 1,
 		optional = { CONSECRATION, HOLY_WRATH, HOLY_STRIKE },
-		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, OLD_HOLY_STRIKE } },
-		notes = "Holy Shield is a Protection talent (level 42 in the Icy Veins leveling build): keep it up as much as possible. Consecration and Judgement as Mana allows, Holy Strike on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons. Righteous Fury is in the watch row: keep it on while tanking.",
+		old = { { RIGHTEOUS_FURY, SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, EXORCISM, HOLY_WRATH, OLD_HOLY_STRIKE },
+			{ SEAL_RIGHT, HOLY_SHIELD, JUDGEMENT, CONSECRATION, HOLY_STRIKE, EXORCISM, HOLY_WRATH } },
+		notes = "Seal of Fury up while you tank. Holy Shield is a Protection talent (level 42 in the Icy Veins leveling build): keep it up as much as possible. Consecration and Judgement as Mana allows, Holy Strike on cooldown; Exorcism and Holy Wrath (50+) against Undead and Demons. Righteous Fury is in the watch row: keep it on while tanking.",
 	},
 }
 
@@ -374,6 +394,28 @@ function P.Upgrade()
 	local n = 0
 	for _, def in ipairs(list) do
 		if RenameOld(def) then n = n + 1 end
+	end
+	-- Suggested rotations added in a later version (`added`) are installed
+	-- once for anyone who already has this class's suggestions; if you
+	-- delete one it stays deleted.
+	ns.db.presetsAdded = ns.db.presetsAdded or {}
+	local key, hasAny = ClassKey() or "?", false
+	for _, def in ipairs(list) do
+		local p = ns.Profiles.Get(def.name)
+		if p and p.preset and not def.added then hasAny = true; break end
+	end
+	for _, def in ipairs(list) do
+		local mark = key .. ":" .. def.name
+		if def.added and not ns.db.presetsAdded[mark] then
+			ns.db.presetsAdded[mark] = true
+			if hasAny and not ns.Profiles.Get(def.name) then
+				local added = P.Install(def.name)
+				if added > 0 then
+					n = n + 1
+					ns.Print("New suggested rotation:", def.name)
+				end
+			end
+		end
 	end
 	-- The spells as installed (IDs this client doesn't know are dropped).
 	local function Installed(spells)

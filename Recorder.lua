@@ -242,6 +242,7 @@ local function StartPull()
 		char = ns.CharKey(),
 		class = classFile,
 		spec = ns.GetSpec(),
+		weapon = ns.WeaponKind(), -- shield / twohand / other
 		level = UnitLevel("player"),
 		label = ns.db.settings.label,
 		time = time(),
@@ -287,7 +288,7 @@ local function EndPull()
 	if dur < settings.minDuration or #p.castT == 0 then return end
 
 	local saved = {
-		v = p.v, char = p.char, class = p.class, spec = p.spec, level = p.level,
+		v = p.v, char = p.char, class = p.class, spec = p.spec, weapon = p.weapon, level = p.level,
 		label = p.label, time = p.time, power = p.power,
 		dur = round1(dur),
 		castT = p.castT, castID = p.castID,

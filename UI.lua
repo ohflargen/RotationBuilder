@@ -196,6 +196,9 @@ local function RefreshAlerts()
 	w.stop:SetChecked(not s.off.stop)
 	w.dispel:SetChecked(not s.off.dispel)
 	w.trackerStop:SetChecked(ns.db.hud.interrupts ~= false)
+	local sv = ns.Survival.Settings()
+	w.survival:SetChecked(sv.on)
+	w.low.Set(sv.low)
 	w.size.Set(s.size)
 	w.alpha.Set(s.alpha)
 	w.hold.Set(s.hold)
@@ -221,13 +224,18 @@ local function BuildAlertsPage(page)
 	w.trackerStop = Check(page, "Stop-a-cast icon beside the rotation tracker",
 		"When a cast can be stopped, the spell to do it (Hammer of Justice, Shield Bash...) appears in a red ring just left of your rotation, with its key, and your action bar glow moves to it. Works even with the text alerts off.",
 		0, -160, function(v) ns.db.hud.interrupts = v; if ns.Tracker.ShowStop then ns.Tracker.ShowStop() end end)
+	w.survival = Check(page, "Survival icon beside the rotation tracker",
+		"Paladins for now. When your health is low in a fight, the spell to save yourself appears in a green ring left of your rotation: Hammer of Justice then Holy Light, Divine Protection when it's worse, Lay on Hands as a last resort. Your place in the rotation doesn't change.",
+		0, -184, function(v) ns.Survival.Settings().on = v; if v then ns.Survival.Preview() else ns.Survival.Update() end end)
+	w.low = MakeSlider(page, "Survival: heal below", 20, 95, 5, 340, -176, "%d%% health",
+		function(v) ns.Survival.Settings().low = v end)
 
 	w.size = MakeSlider(page, "Size", 50, 200, 5, 340, -28, "%d%%", function(v) A.Tune("size", v) end)
 	w.alpha = MakeSlider(page, "Opacity", 20, 100, 5, 340, -72, "%d%%", function(v) A.Tune("opacity", v) end)
 	w.hold = MakeSlider(page, "Shown for", 0.5, 6, 0.5, 340, -116, "%.1f s", function(v) A.Tune("time", v) end)
 
-	local b1 = MakeButton(page, "Show samples", 110, function() A.Samples() end)
-	b1:SetPoint("TOPLEFT", 0, -194)
+	local b1 = MakeButton(page, "Show samples", 110, function() A.Samples(); ns.Survival.Preview() end)
+	b1:SetPoint("TOPLEFT", 0, -222)
 	w.move = MakeButton(page, "Move", 110, function() A.ToggleMove(); RefreshAlerts() end)
 	w.move:SetPoint("LEFT", b1, "RIGHT", 6, 0)
 	local b3 = MakeButton(page, "Reset look", 100, function() A.Reset(); RefreshAlerts() end)
@@ -327,8 +335,13 @@ function UI.SelectTab(i)
 		ns.ProfilesUI.Refresh()
 	elseif i == 4 then
 		RefreshAlerts()
-		DockReport(pages[4], 228)
-		currentView = ns.Alerts.Status
+		DockReport(pages[4], 256)
+		currentView = function()
+			local lines = ns.Alerts.Status()
+			lines[#lines + 1] = ""
+			for _, l in ipairs(ns.Survival.Status()) do lines[#lines + 1] = l end
+			return lines
+		end
 		SetLines(currentView())
 	else
 		DockReport(pages[3], 30)

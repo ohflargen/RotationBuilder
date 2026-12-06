@@ -348,6 +348,30 @@ local function CreateHUD()
 	st:Hide()
 	hud.stop = st
 
+	-- Survival icon (Survival.lua): same shape, green ring, shown when your
+	-- health is low. Also extra: the rotation keeps its place.
+	local sv = CreateFrame("Frame", nil, hud)
+	sv:SetSize(S, S)
+	sv.ring = sv:CreateTexture(nil, "BACKGROUND")
+	sv.ring:SetSize(S + 6, S + 6)
+	sv.ring:SetPoint("CENTER")
+	sv.ring:SetColorTexture(0.2, 1, 0.35, 1)
+	AddCircleMask(sv, sv.ring)
+	sv.icon = sv:CreateTexture(nil, "ARTWORK")
+	sv.icon:SetSize(S - 4, S - 4)
+	sv.icon:SetPoint("CENTER")
+	AddCircleMask(sv, sv.icon)
+	sv.key = sv:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	sv.key:SetPoint("TOP", sv, "BOTTOM", 0, -1)
+	sv.pulse = sv.ring:CreateAnimationGroup()
+	sv.pulse:SetLooping("BOUNCE")
+	local spa = sv.pulse:CreateAnimation("Alpha")
+	spa:SetFromAlpha(1)
+	spa:SetToAlpha(0.3)
+	spa:SetDuration(0.3)
+	sv:Hide()
+	hud.save = sv
+
 	local p = ns.db.hud.point
 	hud:SetPoint(p[1], UIParent, p[2], p[3], p[4])
 	hud:SetScale(ns.db.hud.scale or 1)
@@ -431,9 +455,11 @@ function Tracker.UpdateWatch()
 		local state, id, left = ns.Watch.State(item)
 		b.state, b.spellID, b.note = state, id, item.entry.note
 		b.icon:SetTexture(ns.SpellIcon(id))
-		b.time:SetText(state == "missing" and "!" or ns.Watch.FormatLeft(left))
-		if state == "missing" or state == "low" then
-			if state == "missing" then b.ring:SetColorTexture(1, 0.35, 0.1, 1) else b.ring:SetColorTexture(1, 0.82, 0, 1) end
+		b.time:SetText((state == "missing" or state == "wrong") and "!" or ns.Watch.FormatLeft(left))
+		if state == "fine" then b:Hide() else b:Show() end
+		if state == "missing" or state == "low" or state == "wrong" then
+			if state == "wrong" then b.ring:SetColorTexture(0.9, 0.1, 0.1, 1)
+			elseif state == "missing" then b.ring:SetColorTexture(1, 0.35, 0.1, 1) else b.ring:SetColorTexture(1, 0.82, 0, 1) end
 			b.ring:Show()
 			b.pulse:Play()
 			b.icon:SetDesaturated(false)
@@ -854,10 +880,28 @@ local function UpdateStatus(extra)
 	end
 end
 
+-- Out of combat with no enemy targeted the rotation rests: no step lit,
+-- nothing pulsing, "ready" instead of the step counter. It comes alive as
+-- soon as you target an enemy or a fight starts.
+local function Resting()
+	if InCombatLockdown() or UnitAffectingCombat("player") then return false end
+	if UnitExists("target") then
+		local ok, v = pcall(UnitCanAttack, "player", "target")
+		if ok and ns.Readable(v) and v then return false end
+	end
+	return true
+end
+Tracker.Resting = Resting
+
 local function Render(flashWrong)
 	if not hud or #Tracker.seq == 0 then return end
-	chain:SetStates(Tracker.finished and (#Tracker.seq + 1) or Tracker.step, flashWrong)
-	UpdateStatus()
+	if Resting() then
+		chain:SetStates(nil)
+		UpdateStatus("|cff9d9d9dready|r")
+	else
+		chain:SetStates(Tracker.finished and (#Tracker.seq + 1) or Tracker.step, flashWrong)
+		UpdateStatus()
+	end
 	Tracker.UpdateGlow()
 end
 
@@ -889,6 +933,7 @@ function Tracker.Refresh(keep)
 	if not hud then CreateHUD() end
 	ApplyLabels() -- (the mode may have changed: /rb mode)
 	LayoutWatch()
+	Tracker.PlaceExtras() -- (the watch row moves the top edge)
 	UpdateTestLabel()
 	if Priority() then
 		-- Dynamic mode: the engine decides; the step-by-step state is empty
@@ -914,6 +959,7 @@ function Tracker.Refresh(keep)
 	end
 	local orig = keep and name == Tracker.lastActive and not Tracker.finished and Tracker.map[Tracker.step]
 	Tracker.lastActive = name
+	Tracker.lastSpec = ns.PlaySpec()
 	BuildView(profile)
 	Tracker.step, Tracker.finished = 1, false
 	Tracker.untouched = not orig
@@ -1107,6 +1153,9 @@ function Tracker.UpdateGlow()
 	-- A cast to stop beats the rotation's spell.
 	local stop = hud and hud.stop and hud.stop:IsShown() and hud.stop.spellID
 	if stop and ns.db.hud.glowBars ~= false then want = stop end
+	-- Staying alive beats both.
+	local save = hud and hud.save and hud.save:IsShown() and hud.save.spellID
+	if save and ns.db.hud.glowBars ~= false then want = save end
 	if not buttons or #buttons == 0 then CollectButtons() end
 	for _, b in ipairs(buttons) do
 		local sid = want and ButtonSpell(b)
@@ -1178,6 +1227,38 @@ local function Keybind(id)
 end
 ns.Keybind = Keybind
 
+-- The extra icons left of the rotation: stop-a-cast nearest, the survival
+-- icon beside it (or in its place when there's no cast to stop).
+function Tracker.PlaceExtras()
+	if not hud then return end
+	local S, slot = ICON * 1.25, 0
+	for _, b in ipairs({ hud.stop, hud.save }) do
+		if b:IsShown() then
+			b:ClearAllPoints()
+			b:SetPoint("CENTER", hud, "TOPLEFT", -S / 2 - 6 - slot * (S + 10), Top() - ICON / 2)
+			slot = slot + 1
+		end
+	end
+end
+
+-- Show the survival icon for this rung (Survival.lua), or hide it (nil).
+function Tracker.ShowSurvival(rung)
+	if not hud then return end
+	local sv = hud.save
+	if rung and hud:IsShown() then
+		sv.spellID = rung.id
+		sv.icon:SetTexture(ns.SpellIcon(rung.id))
+		sv.key:SetText(Keybind(rung.id))
+		if not sv:IsShown() then sv:Show(); sv.pulse:Play() end
+	elseif sv:IsShown() then
+		sv.pulse:Stop()
+		sv:Hide()
+		sv.spellID = nil
+	end
+	Tracker.PlaceExtras()
+	Tracker.UpdateGlow()
+end
+
 -- Show or hide the stop-a-cast icon (called by Alerts.lua when a cast
 -- starts or ends; it re-checks itself when the cast should be over).
 local stopTimer = 0
@@ -1189,9 +1270,8 @@ function Tracker.ShowStop()
 		st.spellID = a.id
 		st.icon:SetTexture(ns.SpellIcon(a.id))
 		st.key:SetText(Keybind(a.id))
-		st:ClearAllPoints()
-		st:SetPoint("CENTER", hud, "TOPLEFT", -(ICON * 1.25) / 2 - 6, Top() - ICON / 2)
 		if not st:IsShown() then st:Show(); st.pulse:Play() end
+		Tracker.PlaceExtras()
 		stopTimer = stopTimer + 1
 		local token = stopTimer
 		C_Timer.After(math.max(a.ends - GetTime(), 0) + 0.05, function()
@@ -1201,6 +1281,7 @@ function Tracker.ShowStop()
 		st.pulse:Stop()
 		st:Hide()
 		st.spellID = nil
+		Tracker.PlaceExtras()
 	end
 	Tracker.UpdateGlow()
 end
@@ -1478,11 +1559,13 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 			Tracker.Reset()
 		end
 		Tracker.UpdateVisibility()
+		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		ClearDotTimers() -- fight over: the next pull starts with no DoTs up
 		local profile = ns.Profiles.Active()
 		if profile and profile.resetOnCombatEnd then Tracker.Reset() end
 		Tracker.UpdateVisibility()
+		Render()
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" then
 		buttons = nil -- bar addons create their buttons late
 		wipe(keyCache)
@@ -1491,6 +1574,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
 		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
 		if event == "UNIT_AURA" and unit == "player" then Tracker.UpdateWatch() end
+		if event == "PLAYER_TARGET_CHANGED" then Render() end -- (wakes up / rests)
 		-- Nothing cast yet: re-check from the top, so a step skipped a moment
 		-- ago comes back once it's allowed (switch to Battle Stance and
 		-- Charge reappears; Bloodrage's cooldown runs out).
@@ -1528,9 +1612,16 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		for _, id in ipairs(profile and profile.spells or {}) do
 			if ns.IsItem(id) then hasItems = true; break end
 		end
-		if hasItems or name ~= had then
+		-- A paladin's weapon picks the spec (shield = Protection): the
+		-- watch row changes even when the rotation doesn't.
+		local spec = ns.PlaySpec()
+		local specChanged = Tracker.lastSpec ~= nil and spec ~= Tracker.lastSpec
+		Tracker.lastSpec = spec
+		if hasItems or name ~= had or specChanged then
 			Tracker.Refresh(true)
-			if had and name and name ~= had then ns.Print("Switched rotation profile to", name) end
+			if had and name and name ~= had then
+				ns.Print("Switched rotation profile to", name, specChanged and ("- " .. ns.PlaySpecText()) or "")
+			end
 		end
 	elseif event == "PLAYER_LEVEL_UP" then
 		-- With auto-switch on, a new level may select a different profile.

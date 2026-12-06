@@ -457,7 +457,7 @@ function PUI.Create(parent)
 	end)
 
 	autoCB = MakeCheck(g3, "Auto-switch by level",
-		"The tracker uses whichever profile has the highest 'starts at level' that you've reached. Profiles with no level are skipped.",
+		"The tracker uses whichever profile has the highest 'starts at level' that you've reached. Profiles with no level are skipped. Paladins: a shield picks the Protection rotations, a two-hander the Retribution ones (/rb spec).",
 		function(v)
 			ns.Profiles.SetAuto(v)
 			PUI.Refresh()
@@ -677,8 +677,10 @@ local function GuideNextStep(prof, active)
 		GlowOn(hudBtn)
 	elseif otherAuto then
 		-- Nothing to do: auto-switch is in charge. (Use this one would turn it off.)
-		SetBanner("done", string.format("auto-switch is using |cffffffff%s|r right now: it picks the rotation with the highest starting level you've reached. This one starts at level %d. Nothing to click.",
-			active or "?", prof.minLevel))
+		local _, class = UnitClass("player")
+		local spec = ns.WEAPON_SPEC[class or ""] and (" Picked for " .. ns.PlaySpecText() .. "; |cffffffff/rb spec|r to change.") or ""
+		SetBanner("done", string.format("auto-switch is using |cffffffff%s|r right now: it picks the rotation with the highest starting level you've reached. This one starts at level %d. Nothing to click.%s",
+			active or "?", prof.minLevel, spec))
 		GlowOn(nil)
 	else
 		local first = prof and prof.spells[1] and ns.SpellName(prof.spells[1]) or "the first spell"
