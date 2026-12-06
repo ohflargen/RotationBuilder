@@ -349,26 +349,37 @@ local function CreateHUD()
 	hud.stop = st
 
 	-- Survival icon (Survival.lua): same shape, green ring, shown when your
-	-- health is low. Also extra: the rotation keeps its place.
+	-- health is low. Also extra: the rotation keeps its place. One icon per
+	-- health band stacked in the same spot (the most urgent on top): the
+	-- game fades each in below its threshold, since addons can't read your
+	-- health in a fight.
 	local sv = CreateFrame("Frame", nil, hud)
 	sv:SetSize(S, S)
-	sv.ring = sv:CreateTexture(nil, "BACKGROUND")
-	sv.ring:SetSize(S + 6, S + 6)
-	sv.ring:SetPoint("CENTER")
-	sv.ring:SetColorTexture(0.2, 1, 0.35, 1)
-	AddCircleMask(sv, sv.ring)
-	sv.icon = sv:CreateTexture(nil, "ARTWORK")
-	sv.icon:SetSize(S - 4, S - 4)
-	sv.icon:SetPoint("CENTER")
-	AddCircleMask(sv, sv.icon)
-	sv.key = sv:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-	sv.key:SetPoint("TOP", sv, "BOTTOM", 0, -1)
-	sv.pulse = sv.ring:CreateAnimationGroup()
-	sv.pulse:SetLooping("BOUNCE")
-	local spa = sv.pulse:CreateAnimation("Alpha")
-	spa:SetFromAlpha(1)
-	spa:SetToAlpha(0.3)
-	spa:SetDuration(0.3)
+	sv.bands = {}
+	for i, level in ipairs({ "low", "danger", "critical" }) do
+		local b = CreateFrame("Frame", nil, sv)
+		b:SetAllPoints(sv)
+		if b.SetFrameLevel and sv.GetFrameLevel then b:SetFrameLevel(sv:GetFrameLevel() + i) end
+		b.ring = b:CreateTexture(nil, "BACKGROUND")
+		b.ring:SetSize(S + 6, S + 6)
+		b.ring:SetPoint("CENTER")
+		b.ring:SetColorTexture(0.2, 1, 0.35, 1)
+		AddCircleMask(b, b.ring)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(S - 4, S - 4)
+		b.icon:SetPoint("CENTER")
+		AddCircleMask(b, b.icon)
+		b.key = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+		b.key:SetPoint("TOP", b, "BOTTOM", 0, -1)
+		b.pulse = b.ring:CreateAnimationGroup()
+		b.pulse:SetLooping("BOUNCE")
+		local spa = b.pulse:CreateAnimation("Alpha")
+		spa:SetFromAlpha(1)
+		spa:SetToAlpha(0.3)
+		spa:SetDuration(0.3)
+		b:Hide()
+		sv.bands[level] = b
+	end
 	sv:Hide()
 	hud.save = sv
 
@@ -716,6 +727,26 @@ Tracker.NotNow = NotNow
 -- back on a later pass. A cooldown about to finish (under a second) waits.
 local GCD_MAX, WAIT_UNDER = 1.6, 1.0
 
+-- The game can hide cooldowns in a fight. Then: your last cast of it plus
+-- its cooldown (learned whenever it could be read, else the game's base
+-- cooldown, else these classic values).
+local lastCastAt = {} -- spell name -> GetTime() of your last cast
+Tracker.lastCastAt = lastCastAt
+local KNOWN_CD = { [853] = 60, [498] = 300, [633] = 3600, [20271] = 10, [1022] = 300 }
+
+local function HiddenCooldownLeft(id, name)
+	local t = lastCastAt[name]
+	if not t then return 0 end
+	local cd = ns.db.cd and ns.db.cd[name]
+	if not cd and GetSpellBaseCooldown then
+		local ok, ms = pcall(GetSpellBaseCooldown, id)
+		if ok and ns.Readable(ms) and type(ms) == "number" and ms > GCD_MAX * 1000 then cd = ms / 1000 end
+	end
+	cd = cd or KNOWN_CD[id]
+	if not cd then return 0 end
+	return math.max(t + cd - GetTime(), 0)
+end
+
 local function CooldownLeft(id)
 	local ok, start, duration
 	if ns.IsItem(id) then
@@ -733,9 +764,14 @@ local function CooldownLeft(id)
 			ok, start, duration = pcall(GetSpellCooldown, name)
 		end
 	end
-	if not ok or not (ns.Readable(start) and ns.Readable(duration)) then return 0 end
-	if type(start) ~= "number" or type(duration) ~= "number" then return 0 end
+	local spell = not ns.IsItem(id)
+	if not ok then return 0 end -- (no cooldown API, or it failed)
+	if not (ns.Readable(start) and ns.Readable(duration))
+		or type(start) ~= "number" or type(duration) ~= "number" then
+		return spell and HiddenCooldownLeft(id, ns.SpellName(id)) or 0
+	end
 	if start <= 0 or duration <= GCD_MAX then return 0 end -- ready, or only the GCD
+	if spell and ns.db.cd then ns.db.cd[ns.SpellName(id)] = duration end -- (for when it's hidden)
 	return math.max(start + duration - GetTime(), 0)
 end
 
@@ -1154,6 +1190,8 @@ function Tracker.UpdateGlow()
 	local stop = hud and hud.stop and hud.stop:IsShown() and hud.stop.spellID
 	if stop and ns.db.hud.glowBars ~= false then want = stop end
 	-- Staying alive beats both.
+	-- (only when it's known which survival spell you see: not while the
+	-- game hides your health)
 	local save = hud and hud.save and hud.save:IsShown() and hud.save.spellID
 	if save and ns.db.hud.glowBars ~= false then want = save end
 	if not buttons or #buttons == 0 then CollectButtons() end
@@ -1241,20 +1279,32 @@ function Tracker.PlaceExtras()
 	end
 end
 
--- Show the survival icon for this rung (Survival.lua), or hide it (nil).
-function Tracker.ShowSurvival(rung)
+-- Show the survival bands (Survival.lua): bands[level] = { rung, alpha }.
+-- alpha may be the game's hidden health answer: it only ever goes to
+-- SetAlpha. visible = the rung you see, when that's known (for the glow).
+function Tracker.ShowSurvival(bands, visible)
 	if not hud then return end
 	local sv = hud.save
-	if rung and hud:IsShown() then
-		sv.spellID = rung.id
-		sv.icon:SetTexture(ns.SpellIcon(rung.id))
-		sv.key:SetText(Keybind(rung.id))
-		if not sv:IsShown() then sv:Show(); sv.pulse:Play() end
-	elseif sv:IsShown() then
-		sv.pulse:Stop()
-		sv:Hide()
-		sv.spellID = nil
+	local any = false
+	for level, b in pairs(sv.bands) do
+		local band = hud:IsShown() and bands and bands[level]
+		if band then
+			any = true
+			b.spellID = band.rung.id
+			b.icon:SetTexture(ns.SpellIcon(band.rung.id))
+			b.key:SetText(Keybind(band.rung.id))
+			b.alphaSrc = band.alpha -- (for the tests)
+			if not pcall(b.SetAlpha, b, band.alpha) then b:SetAlpha(1) end
+			if not b:IsShown() then b:Show(); b.pulse:Play() end
+		elseif b:IsShown() then
+			b.pulse:Stop()
+			b:Hide()
+			b.spellID = nil
+		end
 	end
+	sv.spellID = visible and visible.id or nil
+	if any and not sv:IsShown() then sv:Show()
+	elseif not any and sv:IsShown() then sv:Hide() end
 	Tracker.PlaceExtras()
 	Tracker.UpdateGlow()
 end
@@ -1545,6 +1595,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 			if hud and hud:IsShown() and spellID ~= nil then UpdateStatus("|cffff8040casts hidden here|r") end
 			return
 		end
+		lastCastAt[ns.SpellName(spellID)] = GetTime()
 		OnCast(spellID, ns.Readable(castGUID) and castGUID or nil)
 	elseif event == "UNIT_SPELLCAST_START" then
 		if ns.Readable(spellID) and ns.Readable(castGUID) and castGUID then OnCastStart(spellID, castGUID) end

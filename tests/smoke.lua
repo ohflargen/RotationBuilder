@@ -1695,9 +1695,24 @@ do
 	assert(pick() == nil and not hud.save.shown, "healthy: nothing")
 	mockHealth = 450 -- 45%: stun first, so Holy Light isn't knocked back
 	assert(pick() == 853 and hud.save.shown and hud.save.spellID == 853, "low: Hammer of Justice first")
-	assert(hud.save.key:GetText() ~= nil, "key under the icon")
+	assert(hud.save.bands.low.key:GetText() ~= nil and hud.save.bands.low.shown, "key under the icon")
+	assert(not hud.save.bands.danger.shown, "readable 45%: the danger band stays hidden")
 	cds["Hammer of Justice"] = { now, 60 }
 	assert(pick() == 635, "Hammer used: Holy Light")
+	-- the game hides cooldowns in a fight: your cast + its cooldown instead
+	cds["Hammer of Justice"] = nil
+	local oldCd = C_Spell.GetSpellCooldown
+	C_Spell.GetSpellCooldown = function() return { startTime = "SECRET", duration = "SECRET" } end
+	issecretvalue = function(v) return v == "SECRET" end
+	assert(pick() == 853, "hidden cooldown, never cast: Hammer counts as ready")
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g1", 853)
+	runTimers()
+	assert(pick() == 635, "hidden cooldown, just cast: Holy Light")
+	now = now + 61
+	assert(pick() == 853, "a minute later the Hammer is back")
+	now = now - 61
+	C_Spell.GetSpellCooldown, issecretvalue = oldCd, nil
+	T.lastCastAt["Hammer of Justice"] = nil
 	mockTarget = false; cds["Hammer of Justice"] = nil
 	assert(pick() == 635, "no target to stun: Holy Light")
 	mockTarget = true
@@ -1747,6 +1762,44 @@ do
 	now = now + 5; runTimers()
 	assert(not hud.save.shown, "preview ends")
 	SV.Settings().low = 50
+
+	-- the game hides your health in a fight (WoW Forever): every band with a
+	-- ready spell is up, faded in by the game's own curve, no glow
+	fighting = true; cds = {}
+	issecretvalue = function(v) return v == "SECRET" end
+	local oldHealth = UnitHealth
+	UnitHealth = function() return "SECRET" end
+	local made = {}
+	Enum.LuaCurveType = { Step = 1 }
+	C_CurveUtil = { CreateCurve = function()
+		local c = { pts = {} }
+		function c:SetType(t) self.t = t end
+		function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+		made[#made + 1] = c
+		return c
+	end }
+	local asked = {}
+	-- like the game's hidden value: any comparison or arithmetic is an error
+	local SECRET = setmetatable({}, { __eq = function() error("compared a secret") end,
+		__lt = function() error("compared a secret") end, __le = function() error("compared a secret") end,
+		__add = function() error("arithmetic on a secret") end })
+	issecretvalue = function(v) return v == "SECRET" or rawequal(v, SECRET) end
+	UnitHealthPercent = function(u, pred, curve) asked[#asked + 1] = curve; return SECRET end
+	assert(SV.Update() == nil, "which one you see isn't known")
+	local bands = hud.save.bands
+	assert(hud.save.shown and bands.low.shown and bands.danger.shown and bands.critical.shown, "all three bands up")
+	assert(bands.low.spellID == 853 and bands.danger.spellID == 498 and bands.critical.spellID == 633)
+	assert(rawequal(bands.low.alphaSrc, SECRET) and rawequal(bands.critical.alphaSrc, SECRET), "opacity straight from the game")
+	assert(type(hud.save.spellID) ~= "number", "no glow while hidden") -- (the mock returns a function for unset fields)
+	assert(#asked == 3 and made[1].t == 1 and made[1].pts[2][1] == 0.5, "step curve at 50%")
+	assert(SV.seen.hidden > 0 and SV.seen.why:find("fades"), "status explains it: " .. SV.seen.why)
+	cds["Lay on Hands"] = { now, 600 }
+	SV.Update()
+	assert(not bands.critical.shown and bands.danger.shown, "a band with nothing ready is hidden")
+	fighting = false; fire("PLAYER_REGEN_ENABLED")
+	assert(not hud.save.shown, "fight over: hidden")
+	UnitHealth, UnitHealthPercent, C_CurveUtil, issecretvalue = oldHealth, nil, nil, nil
+	cds = {}
 
 	InCombatLockdown = oldLockdown
 	UnitAura = oldAura

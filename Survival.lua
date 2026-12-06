@@ -48,6 +48,10 @@ function S.Thresholds()
 	return { low = low, danger = math.floor(low / 2), critical = math.floor(low * 0.3) }
 end
 
+-- What the checks saw this session (shown on the Alerts tab), to tell
+-- "the game hides your health" from "never low enough" from "no spell ready".
+S.seen = { checks = 0, hidden = 0, lowest = nil, why = "no fight yet" }
+
 local function HealthPct()
 	local cur, max = Num(UnitHealth("player")), Num(UnitHealthMax("player"))
 	if cur and max and max > 0 then return cur / max * 100 end
@@ -105,39 +109,114 @@ local function Casting()
 	return ok and name ~= nil
 end
 
--- What to press now: the rung, or nil.
-function S.Pick()
-	local s = Settings()
-	if not s.on then return nil end
-	if S.preview and GetTime() < S.preview then
-		local _, class = UnitClass("player")
-		local ladder = S.LADDER[class or ""]
-		return ladder and ladder[#ladder]
-	end
-	if not InCombat() or Casting() then return nil end
-	local hp = HealthPct()
-	if not hp then return nil end
-	local _, class = UnitClass("player")
-	local th = S.Thresholds()
-	for _, rung in ipairs(S.LADDER[class or ""] or {}) do
-		if hp <= th[rung.at] and CanCast(rung.id)
-			and not (rung.target and not HostileTarget())
-			and not (rung.notWith and HasDebuff(rung.notWith)) then
-			return rung
+-- The game hides your health from addons in combat (WoW Forever), so Lua
+-- can't compare it to the thresholds. It can still hand the hidden value
+-- to the game: UnitHealthPercent with a step curve gives 1 below the
+-- threshold and 0 above, used directly as an icon's opacity. So there's one
+-- icon per band (low / danger / critical) in the same spot, the more urgent
+-- on top, each faded in by the game itself.
+S.LEVELS = { "low", "danger", "critical" } -- (bottom to top)
+
+local curves = {}
+local function Curve(pct)
+	local c = curves[pct]
+	if c == nil then
+		c = false
+		if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType then
+			local ok, made = pcall(C_CurveUtil.CreateCurve)
+			if ok and made then
+				made:SetType(Enum.LuaCurveType.Step)
+				made:AddPoint(0, 1)
+				made:AddPoint(pct / 100, 0)
+				c = made
+			end
 		end
+		curves[pct] = c
 	end
+	return c or nil
 end
 
-local shown -- the rung on screen
-function S.Update()
-	local pick = S.Pick()
-	if pick ~= shown then
-		shown = pick
-		if ns.Tracker.ShowSurvival then ns.Tracker.ShowSurvival(pick) end
+-- Opacity for a band, and whether there is one: 1 / 0 when your health can
+-- be read, else the game's hidden answer. That one goes straight to
+-- SetAlpha: never compare it, not even to nil (the game raises an error).
+function S.Alpha(level, hp)
+	local pct = S.Thresholds()[level]
+	if hp then return (hp <= pct and 1 or 0), true end
+	local curve = Curve(pct)
+	if curve and UnitHealthPercent then
+		local ok, v = pcall(UnitHealthPercent, "player", false, curve)
+		if ok then return v, true end
 	end
-	return pick
+	return nil, false
 end
-function S.Current() return shown end
+
+-- For each band, the first rung that's ready: { low = rung, danger = rung,
+-- critical = rung } (any may be missing), or nil when nothing should show.
+function S.Plan()
+	local s = Settings()
+	if not s.on then return nil end
+	local _, class = UnitClass("player")
+	local ladder = S.LADDER[class or ""]
+	if not ladder then return nil end
+	if S.preview and GetTime() < S.preview then
+		return { low = ladder[#ladder] }, true
+	end
+	if not InCombat() then return nil end
+	if Casting() then S.seen.why = "you were casting"; return nil end
+	local plan = {}
+	for _, rung in ipairs(ladder) do
+		if not plan[rung.at] and CanCast(rung.id)
+			and not (rung.target and not HostileTarget())
+			and not (rung.notWith and HasDebuff(rung.notWith)) then
+			plan[rung.at] = rung
+		end
+	end
+	return plan
+end
+
+-- The rung you'd see now, when your health can be read (else nil).
+local visible
+function S.Current() return visible end
+
+function S.Update()
+	local plan, preview = S.Plan()
+	local hp = (not preview) and HealthPct() or nil
+	local bands = {}
+	visible = nil
+	if plan then
+		local seen = S.seen
+		if not preview then
+			seen.checks = seen.checks + 1
+			if hp then
+				if not seen.lowest or hp < seen.lowest then seen.lowest = hp end
+			else
+				seen.hidden = seen.hidden + 1
+			end
+		end
+		for _, level in ipairs(S.LEVELS) do
+			local rung = plan[level]
+			if rung then
+				local a, have
+				if preview then a, have = 1, true else a, have = S.Alpha(level, hp) end
+				-- readable and above the threshold: don't show it at all. (Only
+				-- compare when it's readable: comparing the game's hidden value
+				-- is an error.)
+				if have and not ((hp or preview) and a == 0) then
+					bands[level] = { rung = rung, alpha = a }
+					if hp or preview then visible = rung end -- (later = more urgent)
+				end
+			end
+		end
+		if not preview then
+			if visible then seen.why = "showing " .. ns.SpellName(visible.id)
+			elseif hp then seen.why = string.format("health %d%%, above %d%% (or nothing ready)", hp, S.Thresholds().low)
+			elseif next(bands) then seen.why = "health hidden: the game fades the icon in below the threshold"
+			else seen.why = "health hidden and the game's health curve isn't available" end
+		end
+	end
+	if ns.Tracker.ShowSurvival then ns.Tracker.ShowSurvival(bands, visible) end
+	return visible
+end
 
 -- Show Holy Light (or your class's last rung) for 4 seconds, to see where it sits.
 function S.Preview()
@@ -157,7 +236,11 @@ function S.Status()
 	local lines = {
 		"Survival icon: " .. (s.on and "|cff00ff00on|r" or "|cffff6060off|r") .. string.format(
 			"   heal below %d%%, defensive below %d%%, last resort below %d%%", th.low, th.danger, th.critical),
-		"  Your health now: " .. (hp and string.format("%d%%", hp) or "hidden by the game"),
+		"  Your health now: " .. (hp and string.format("%d%%", hp) or "hidden by the game")
+			.. ((C_CurveUtil and UnitHealthPercent) and "  (in fights the game fades the icon in for us)" or ""),
+		string.format("  In fights this session: %d checks, health hidden in %d, lowest seen %s",
+			S.seen.checks, S.seen.hidden, S.seen.lowest and string.format("%d%%", S.seen.lowest) or "-"),
+		"  Last check: " .. S.seen.why,
 	}
 	local _, class = UnitClass("player")
 	for _, rung in ipairs(S.LADDER[class or ""] or {}) do
@@ -175,12 +258,18 @@ f:SetScript("OnUpdate", function(_, dt)
 	acc = acc + dt
 	if acc < 0.2 then return end
 	acc = 0
-	if shown or InCombat() then S.Update() end
+	if InCombat() then S.Update() end -- (the opacity follows your health; leaving combat hides it via the event)
 end)
-f:SetScript("OnEvent", function() S.Update() end)
+f:SetScript("OnEvent", function(_, event)
+	-- (after your cast: a moment later, once the tracker has noted it)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then C_Timer.After(0, S.Update) else S.Update() end
+end)
 
 function S.Init()
 	Settings()
+	-- saved with the addon's data on /reload or logout, so it can be read afterwards
+	ns.db.survivalSeen = S.seen
 	f:RegisterEvent("PLAYER_REGEN_ENABLED")
+	pcall(f.RegisterUnitEvent, f, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	pcall(f.RegisterUnitEvent, f, "UNIT_HEALTH", "player")
 end
