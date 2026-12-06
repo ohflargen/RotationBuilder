@@ -258,12 +258,12 @@ local function ApplyBackground(hover)
 	hud.bg:SetColorTexture(0, 0, 0, a)
 end
 
--- Labels under the icons: step numbers for a step-by-step rotation in the
--- classic look; keybinds otherwise (in dynamic mode, step numbers would
--- mean nothing).
+-- Labels under the icons: the key you press for that spell, in every look
+-- and mode (the user asked; the Build profiles editor keeps step numbers).
+-- Blank when the spell isn't on an action bar.
 local function ApplyLabels()
 	if not chain then return end
-	chain.keybinds = not Classic() or ns.db.hud.mode == "priority"
+	chain.keybinds = true
 	local font = _G[chain.keybinds and "NumberFontNormal" or "GameFontNormalSmall"]
 	for _, n in ipairs(chain.nodes) do
 		if font and n.num.SetFontObject then n.num:SetFontObject(font) end
@@ -321,6 +321,32 @@ local function CreateHUD()
 		b:Hide()
 		hud.potions[kind] = b
 	end
+
+	-- Stop-a-cast icon (Hammer of Justice, Shield Bash...): just left of the
+	-- rotation while an enemy's cast can be stopped (Alerts.lua spots it).
+	-- It's extra: your place in the rotation doesn't change.
+	local S = ICON * 1.25
+	local st = CreateFrame("Frame", nil, hud)
+	st:SetSize(S, S)
+	st.ring = st:CreateTexture(nil, "BACKGROUND")
+	st.ring:SetSize(S + 6, S + 6)
+	st.ring:SetPoint("CENTER")
+	st.ring:SetColorTexture(1, 0.2, 0.15, 1)
+	AddCircleMask(st, st.ring)
+	st.icon = st:CreateTexture(nil, "ARTWORK")
+	st.icon:SetSize(S - 4, S - 4)
+	st.icon:SetPoint("CENTER")
+	AddCircleMask(st, st.icon)
+	st.key = st:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	st.key:SetPoint("TOP", st, "BOTTOM", 0, -1)
+	st.pulse = st.ring:CreateAnimationGroup()
+	st.pulse:SetLooping("BOUNCE")
+	local pa = st.pulse:CreateAnimation("Alpha")
+	pa:SetFromAlpha(1)
+	pa:SetToAlpha(0.3)
+	pa:SetDuration(0.3)
+	st:Hide()
+	hud.stop = st
 
 	local p = ns.db.hud.point
 	hud:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -1078,6 +1104,9 @@ function Tracker.UpdateGlow()
 			want = Tracker.seq[Tracker.step]
 		end
 	end
+	-- A cast to stop beats the rotation's spell.
+	local stop = hud and hud.stop and hud.stop:IsShown() and hud.stop.spellID
+	if stop and ns.db.hud.glowBars ~= false then want = stop end
 	if not buttons or #buttons == 0 then CollectButtons() end
 	for _, b in ipairs(buttons) do
 		local sid = want and ButtonSpell(b)
@@ -1149,10 +1178,37 @@ local function Keybind(id)
 end
 ns.Keybind = Keybind
 
+-- Show or hide the stop-a-cast icon (called by Alerts.lua when a cast
+-- starts or ends; it re-checks itself when the cast should be over).
+local stopTimer = 0
+function Tracker.ShowStop()
+	if not hud then return end
+	local st = hud.stop
+	local a = ns.db.hud.interrupts ~= false and ns.Alerts and ns.Alerts.ActiveStop()
+	if a and hud:IsShown() then
+		st.spellID = a.id
+		st.icon:SetTexture(ns.SpellIcon(a.id))
+		st.key:SetText(Keybind(a.id))
+		st:ClearAllPoints()
+		st:SetPoint("CENTER", hud, "TOPLEFT", -(ICON * 1.25) / 2 - 6, Top() - ICON / 2)
+		if not st:IsShown() then st:Show(); st.pulse:Play() end
+		stopTimer = stopTimer + 1
+		local token = stopTimer
+		C_Timer.After(math.max(a.ends - GetTime(), 0) + 0.05, function()
+			if token == stopTimer then Tracker.ShowStop() end
+		end)
+	elseif st:IsShown() then
+		st.pulse:Stop()
+		st:Hide()
+		st.spellID = nil
+	end
+	Tracker.UpdateGlow()
+end
+
 function Tracker.UpdateKeybinds()
 	wipe(keyCache)
 	if not chain then return end
-	if chain.keybinds then -- (classic look shows step numbers instead)
+	if chain.keybinds then
 		for _, n in ipairs(chain.nodes) do
 			if n:IsShown() and n.spellID then n.num:SetText(Keybind(n.spellID)) end
 		end

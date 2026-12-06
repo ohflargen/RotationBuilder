@@ -307,11 +307,23 @@ local function Uninterruptible(unit)
 			if r[1] and r[2] then
 				-- casting: 9th value, channelling: 8th (classic-style returns)
 				local v = fn == UnitCastingInfo and r[9] or r[8]
-				if R(v) and type(v) == "boolean" then return v, r[2] end
-				return nil, r[2]
+				local ends = R(r[6]) and type(r[6]) == "number" and r[6] / 1000 or nil
+				if R(v) and type(v) == "boolean" then return v, r[2], ends end
+				return nil, r[2], ends
 			end
 		end
 	end
+end
+
+-- Too far away for this spell (Hammer of Justice reaches 10 yards)? Only
+-- when the game says so; unknown counts as in range.
+local function OutOfRange(id, unit)
+	local name = ns.SpellName(id)
+	local fn = (C_Spell and C_Spell.IsSpellInRange) or IsSpellInRange
+	if not fn then return false end
+	local ok, v = pcall(fn, name, unit)
+	if not ok or not R(v) then return false end
+	return v == false or v == 0
 end
 
 -- The first stop spell you know that you could use right now.
@@ -337,12 +349,39 @@ function A.OnEnemyCast(unit)
 		if not UnitExists(tt) or Same(tt, "player") ~= true then return end
 	end
 	A.seen.castsAtMe = A.seen.castsAtMe + 1
-	local locked, spell = Uninterruptible(unit)
+	local locked, spell, ends = Uninterruptible(unit)
 	if locked then return end
 	local id = A.StopSpell()
-	if not id then return end
+	if not id or OutOfRange(id, unit) then return end
+	-- On the rotation tracker until the cast ends or you use it (3 s when
+	-- the game hides the cast's end).
+	local now = GetTime()
+	A.active = { id = id, unit = unit, key = KeyFor(unit),
+		ends = (ends and ends > now and ends < now + 10) and ends or now + 3 }
+	if ns.Tracker and ns.Tracker.ShowStop then ns.Tracker.ShowStop() end
 	local what = R(spell) and type(spell) == "string" and spell ~= "" and ("casting " .. spell) or "casting"
 	A.Show("stop", fmt("%s!  %s is %s", ns.SpellName(id):upper(), Name(unit), what), KeyFor(unit))
+end
+
+-- The stop spell to press right now, for the tracker: { id, unit, ends }, or nil.
+function A.ActiveStop()
+	local a = A.active
+	if not a then return nil end
+	if GetTime() > a.ends or not Ready(a.id) then A.active = nil; return nil end
+	return a
+end
+
+-- The cast ended (finished, stopped, interrupted) or you used the stop spell.
+function A.ClearStop(unit, spellID)
+	local a = A.active
+	if not a then return end
+	if unit == "player" then
+		if not (spellID and R(spellID) and ns.SameSpell(a.id, spellID)) then return end
+	elseif unit ~= a.unit and KeyFor(unit) ~= a.key then
+		return
+	end
+	A.active = nil
+	if ns.Tracker and ns.Tracker.ShowStop then ns.Tracker.ShowStop() end
 end
 
 -- A debuff on this unit you can remove? Returns its type ("Magic", ...,
@@ -403,11 +442,17 @@ local events = CreateFrame("Frame")
 local acc = 0
 local function InCombat() return (InCombatLockdown() or UnitAffectingCombat("player")) and true or false end
 
-events:SetScript("OnEvent", function(_, event, unit)
-	if not Settings().enabled then return end
-	if event:find("^UNIT_SPELLCAST") then
+events:SetScript("OnEvent", function(_, event, unit, _, spellID)
+	-- (casts are followed even with the text alerts off: the tracker's stop icon uses them)
+	if event:find("^UNIT_SPELLCAST_.*START") then
 		A.OnEnemyCast(unit)
-	elseif event == "UNIT_AURA" then
+		return
+	elseif event:find("^UNIT_SPELLCAST") then
+		A.ClearStop(unit, spellID)
+		return
+	end
+	if not Settings().enabled then return end
+	if event == "UNIT_AURA" then
 		A.CheckDispel(unit)
 	elseif event == "UNIT_TARGET" then
 		if InCombat() then A.CheckTaunt() end
@@ -426,7 +471,8 @@ end)
 function A.Init()
 	-- Cast events for every unit (nameplates included): the "unfiltered"
 	-- versions where this client has them, as Deadly Boss Mods uses.
-	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START" }) do
+	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP",
+		"UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_SUCCEEDED" }) do
 		if not pcall(events.RegisterEvent, events, e .. "_UNFILTERED") then
 			pcall(events.RegisterEvent, events, e)
 		end

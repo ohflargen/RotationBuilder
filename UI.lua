@@ -195,6 +195,7 @@ local function RefreshAlerts()
 	w.taunt:SetChecked(not s.off.taunt)
 	w.stop:SetChecked(not s.off.stop)
 	w.dispel:SetChecked(not s.off.dispel)
+	w.trackerStop:SetChecked(ns.db.hud.interrupts ~= false)
 	w.size.Set(s.size)
 	w.alpha.Set(s.alpha)
 	w.hold.Set(s.hold)
@@ -217,13 +218,16 @@ local function BuildAlertsPage(page)
 	w.stop = Check(page, "Stop a cast (Shield Bash, Hammer of Justice...)",
 		"An enemy casting at you, or your target, starts a cast you can stop, with your interrupt or stun ready.", 0, -108, kind("stop"))
 	w.dispel = Check(page, "DISPEL", "Someone in your group gets a debuff your class can remove.", 0, -132, kind("dispel"))
+	w.trackerStop = Check(page, "Stop-a-cast icon beside the rotation tracker",
+		"When a cast can be stopped, the spell to do it (Hammer of Justice, Shield Bash...) appears in a red ring just left of your rotation, with its key, and your action bar glow moves to it. Works even with the text alerts off.",
+		0, -160, function(v) ns.db.hud.interrupts = v; if ns.Tracker.ShowStop then ns.Tracker.ShowStop() end end)
 
 	w.size = MakeSlider(page, "Size", 50, 200, 5, 340, -28, "%d%%", function(v) A.Tune("size", v) end)
 	w.alpha = MakeSlider(page, "Opacity", 20, 100, 5, 340, -72, "%d%%", function(v) A.Tune("opacity", v) end)
 	w.hold = MakeSlider(page, "Shown for", 0.5, 6, 0.5, 340, -116, "%.1f s", function(v) A.Tune("time", v) end)
 
 	local b1 = MakeButton(page, "Show samples", 110, function() A.Samples() end)
-	b1:SetPoint("TOPLEFT", 0, -166)
+	b1:SetPoint("TOPLEFT", 0, -194)
 	w.move = MakeButton(page, "Move", 110, function() A.ToggleMove(); RefreshAlerts() end)
 	w.move:SetPoint("LEFT", b1, "RIGHT", 6, 0)
 	local b3 = MakeButton(page, "Reset look", 100, function() A.Reset(); RefreshAlerts() end)
@@ -323,7 +327,7 @@ function UI.SelectTab(i)
 		ns.ProfilesUI.Refresh()
 	elseif i == 4 then
 		RefreshAlerts()
-		DockReport(pages[4], 200)
+		DockReport(pages[4], 228)
 		currentView = ns.Alerts.Status
 		SetLines(currentView())
 	else

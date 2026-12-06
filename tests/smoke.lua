@@ -1153,7 +1153,7 @@ do
 	assert(title:IsShown() and status:IsShown(), "classic: name and step counter shown")
 	assert(title:GetText() == "Charge, Rend, Overpower", "classic: rotation name, got " .. tostring(title:GetText()))
 	assert(status:GetText():find("/"), "classic: step counter, got " .. tostring(status:GetText()))
-	assert(chain.nodes[1].num:GetText() == 1 and chain.nodes[2].num:GetText() == 2, "classic: step numbers")
+	assert(chain.keybinds and chain.nodes[1].num:GetText() ~= 1, "classic: keys under the icons, not step numbers")
 	assert(chain.loopLine:IsShown(), "classic: repeats bracket")
 	assert(hud.bg._alpha and hud.bg._alpha > 0, "classic: backdrop")
 	-- wide enough for the name and the counter side by side
@@ -1174,7 +1174,7 @@ do
 	assert(T.SetStyle("classic") == "classic")
 	assert(ns.db.hud.mode == "sequence", "classic: step-by-step mode")
 	assert(title:IsShown() and title:GetText() == "Charge, Rend, Overpower", "classic: your rotation, got " .. tostring(title:GetText()))
-	assert(chain.nodes[1].num:GetText() == 1, "classic: step numbers again")
+	assert(chain.keybinds and chain.nodes[1].num:GetText() ~= 1, "classic: keys again")
 	-- re-applying classic mid-rotation keeps your place
 	T.Reset(); cast(100)
 	local step = T.step
@@ -1195,7 +1195,7 @@ do
 	assert(title:IsShown() and hud.bg._alpha > 0 and chain.keybinds, "classic look, dynamic mode: backdrop, title, keybinds")
 	assert(T.SetLook() == "minimal" and ns.db.hud.mode == "priority", "look switch keeps the mode")
 	assert(T.SetLook("classic") == "classic" and T.SetMode("sequence") == "sequence")
-	assert(not chain.keybinds and chain.nodes[1].num:GetText() == 1, "classic step-by-step: step numbers")
+	assert(chain.keybinds and chain.nodes[1].num:GetText() ~= 1, "classic step-by-step: keys too")
 	SlashCmdList.ROTATIONBUILDER("mode dynamic")
 	assert(ns.db.hud.mode == "priority" and ns.db.hud.style == "classic", "/rb mode keeps the look")
 	SlashCmdList.ROTATIONBUILDER("look minimal")
@@ -1447,8 +1447,43 @@ do
 		if u == "nameplate1" then return "Heal", "", 1, 0, 0, false, 1, locked, 2054 end
 	end
 	mobOn = "player"
+	local thud = ns.Tracker.Widgets()
+	thud:Show()
 	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
 	assert(A.lastText == "SHIELD BASH!  Gnoll Brute is casting Heal", "stop alert: " .. tostring(A.lastText))
+	-- the tracker shows it beside the rotation, until the cast ends
+	assert(A.ActiveStop() and A.ActiveStop().id == 72, "active stop spell")
+	assert(thud.stop:IsShown() and thud.stop.spellID == 72, "stop icon on the tracker")
+	fire("UNIT_SPELLCAST_STOP_UNFILTERED", "nameplate1")
+	assert(not A.ActiveStop() and not thud.stop:IsShown(), "cast over: icon gone")
+	-- ...or until you use it
+	now = now + 3; fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(thud.stop:IsShown(), "icon back for the next cast")
+	fire("UNIT_SPELLCAST_SUCCEEDED_UNFILTERED", "player", "g1", 6673)
+	assert(thud.stop:IsShown(), "another spell of yours: still shown")
+	fire("UNIT_SPELLCAST_SUCCEEDED_UNFILTERED", "player", "g2", 72)
+	assert(not thud.stop:IsShown(), "you bashed it: icon gone")
+	-- ...or after 3 s when the game hides when the cast ends
+	now = now + 3; fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	now = now + 4; ns.Tracker.ShowStop()
+	assert(not thud.stop:IsShown(), "expired")
+	-- the text alert can be off and the icon still works; the icon has its own switch
+	ns.db.alerts.enabled = false; now = now + 3
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(thud.stop:IsShown(), "icon works with text alerts off")
+	ns.db.hud.interrupts = false; ns.Tracker.ShowStop()
+	assert(not thud.stop:IsShown(), "icon switched off")
+	ns.db.hud.interrupts, ns.db.alerts.enabled, A.active = nil, true, nil
+	A.lastText = nil; now = now + 3
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == "SHIELD BASH!  Gnoll Brute is casting Heal", "stop alert again")
+	A.active = nil; ns.Tracker.ShowStop()
+	-- out of reach: nothing
+	IsSpellInRange = function() return 0 end
+	A.lastText = nil; now = now + 3
+	fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
+	assert(A.lastText == nil and not A.ActiveStop(), "caster out of range: quiet")
+	IsSpellInRange = nil
 	A.lastText = nil; now = now + 3
 	mobOn = "party1"; fire("UNIT_SPELLCAST_START_UNFILTERED", "nameplate1")
 	assert(A.lastText == nil, "casting at someone else, not your target: quiet")
