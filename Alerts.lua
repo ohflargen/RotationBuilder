@@ -283,7 +283,10 @@ function A.CheckTaunt()
 	if seal then
 		if not ns.Profiles.Knows(seal) then return end
 		local up = ns.Healer and ns.Healer.HasAura("player", "HELPFUL", ns.SpellName(seal))
-		if up ~= true then how = ns.SpellName(seal) .. ", then " .. how end
+		-- (buffs hidden in a fight: the tracker knows from your casts)
+		if up ~= true and not (ns.Tracker.BuffUp and ns.Tracker.BuffUp(seal)) then
+			how = ns.SpellName(seal) .. ", then " .. how
+		end
 	end
 	for _, u in ipairs(EnemyUnits()) do
 		if Hostile(u) then

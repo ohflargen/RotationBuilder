@@ -1809,4 +1809,67 @@ do
 	mockHealth, mockTarget = 1000, false
 	print("  survival ok")
 end
+
+------------------------------------------------------------------ seal of fury loop
+print("== seal of fury loop")
+do
+	local T = ns.Tracker
+	UnitClass = function() return "Paladin", "PALADIN" end
+	names[1311649], names[20271], names[679] = "Seal of Fury", "Judgement", "Holy Strike"
+	local knows = { [1311649] = true, [20271] = true, [679] = true, [21084] = true }
+	IsPlayerSpell = function(id) return knows[id] or false end
+	ns.knownByName = nil
+	if not ns.Profiles.Get("Prot: Seal of Fury") then ns.Presets.Install("Prot: Seal of Fury") end
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive("Prot: Seal of Fury")
+	ns.db.hud.shown = true
+	local cds, buffs, hidden = {}, {}, false
+	C_Spell.GetSpellCooldown = function(name)
+		if hidden then return { startTime = "SECRET", duration = "SECRET" } end
+		local c = cds[name]
+		return c and { startTime = c[1], duration = c[2] } or { startTime = 0, duration = 0 }
+	end
+	issecretvalue = function(v) return v == "SECRET" end
+	local oldAura = UnitAura
+	UnitAura = function(u, i, f)
+		if u == "player" and f == "HELPFUL" then if hidden then return "SECRET" end return buffs[i] end
+		return oldAura(u, i, f)
+	end
+	local oldLockdown = InCombatLockdown
+	InCombatLockdown = function() return true end
+	local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g" .. now, id) end
+	local function cur() return names[T.seq[T.step]] or T.seq[T.step] end
+
+	-- buffs readable: Seal up -> Judgement; Judgement uses it up -> Seal back
+	buffs = { "Seal of Fury" }
+	T.Reset()
+	assert(cur() == "Judgement", "Seal up: Judgement first, got " .. tostring(cur()))
+	buffs = {}; cast(20271); cds["Judgement"] = { now, 10 }
+	assert(cur() == "Holy Strike", "then Holy Strike, got " .. tostring(cur()))
+	cast(679); cds["Holy Strike"] = { now, 6 }
+	assert(cur() == "Seal of Fury", "Seal used up: put it back, got " .. tostring(cur()))
+	now = now + 1.5
+	buffs = { "Seal of Fury" }; cast(1311649)
+	assert(cur() ~= "Seal of Fury", "Seal cast: not asked again, got " .. tostring(cur()))
+
+	-- in a fight the game hides buffs and cooldowns: your casts tell instead
+	hidden = true; cds = {}
+	now = now + 20
+	T.Reset()
+	cast(20271) -- Judgement (uses up the Seal)
+	assert(cur() == "Holy Strike", "hidden: Holy Strike next, got " .. tostring(cur()))
+	now = now + 1.5; cast(679)
+	assert(cur() == "Seal of Fury", "hidden: Seal used up by Judgement, got " .. tostring(cur()))
+	now = now + 1.5; cast(1311649)
+	assert(cur() ~= "Seal of Fury", "hidden: just cast the Seal, don't ask again, got " .. tostring(cur()))
+	assert(T.BuffUp(1311649), "hidden: Seal counts as up after your cast")
+	now = now + 31
+	assert(not T.BuffUp(1311649), "after 30 s it's gone")
+
+	hidden = false
+	C_Spell.GetSpellCooldown, issecretvalue = nil, nil
+	UnitAura, InCombatLockdown = oldAura, oldLockdown
+	IsPlayerSpell = nil; ns.knownByName = nil
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	print("  seal of fury loop ok")
+end
 print("ALL CHECKS PASSED")

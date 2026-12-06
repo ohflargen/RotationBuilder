@@ -786,9 +786,32 @@ Tracker.OnCooldown = OnCooldown
 local SELF_BUFFS = {
 	6673, 13165,                -- Battle Shout, Aspect of the Hawk
 	21084, 20375, 21082,        -- Seal of Righteousness / Command / the Crusader
+	1311649,                    -- Seal of Fury (WoW Forever)
 	19740, 25780,               -- Blessing of Might, Righteous Fury
 }
 local buffNames
+
+-- When the game hides your buffs (in a fight): a buff you cast counts as up
+-- for its duration. Seals last 30 s, or until a Judgement uses them up.
+local BUFF_SECS = { [6673] = 120, [19740] = 300, [25780] = 1800, [13165] = math.huge }
+local SEALS = { 21084, 20375, 21082, 1311649 }
+local function CastBuffUp(id, name)
+	local t = lastCastAt[name]
+	if not t then return false end
+	local isSeal = false
+	for _, s in ipairs(SEALS) do if ns.SpellName(s) == name then isSeal = true; break end end
+	if isSeal then
+		local j = lastCastAt[ns.SpellName(20271)] -- Judgement
+		if j and j >= t then return false end
+		-- another Seal since replaces this one (only one at a time)
+		for _, s in ipairs(SEALS) do
+			local other = ns.SpellName(s)
+			if other ~= name and lastCastAt[other] and lastCastAt[other] > t then return false end
+		end
+	end
+	local secs = BUFF_SECS[id] or (isSeal and 30) or 0
+	return GetTime() - t < secs
+end
 
 local function BuffUp(id)
 	if not id or ns.IsItem(id) then return false end
@@ -802,16 +825,18 @@ local function BuffUp(id)
 		local auraName
 		if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-			if not ok or not a then return false end
+			if not ok then return CastBuffUp(id, name) end
+			if not a then return false end
 			auraName = a.name
 		elseif UnitAura then
 			local ok, n = pcall(UnitAura, "player", i, "HELPFUL")
-			if not ok or n == nil then return false end
+			if not ok then return CastBuffUp(id, name) end
+			if n == nil then return false end
 			auraName = n
 		else
 			return false
 		end
-		if not ns.Readable(auraName) then return false end
+		if not ns.Readable(auraName) then return CastBuffUp(id, name) end
 		if auraName == name then return true end
 	end
 	return false
