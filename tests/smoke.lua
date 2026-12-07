@@ -137,10 +137,11 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "Survival.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
+ns.db.supplies.on = false -- (its own section at the end; the watch-row tests count icons)
 assert(ns.db.hud.style == "classic" and ns.db.hud.mode == "sequence", "classic step-by-step tracker is the default")
 -- (the dynamic priority has its own section below)
 fire("PLAYER_ENTERING_WORLD")
@@ -1108,6 +1109,51 @@ do
 	assert(E.potionState.health == "hide", "50% health: no potion")
 	mockHealth = 150; E.UpdatePotions()
 	assert(E.potionState.health == "show", "15% health: drink, got " .. tostring(E.potionState.health))
+	-- health hidden in a fight (WoW Forever): the game's step curve answers
+	do
+		local SECRET = setmetatable({}, { __eq = function() error("compared a secret") end,
+			__lt = function() error("compared a secret") end, __le = function() error("compared a secret") end })
+		local oldCurve, oldEnum = C_CurveUtil, Enum
+		local made
+		C_CurveUtil = { CreateCurve = function()
+			made = { pts = {} }
+			function made:SetType(t) self.t = t end
+			function made:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+			return made
+		end }
+		Enum = Enum or {}; Enum.LuaCurveType = Enum.LuaCurveType or { Step = 1 }
+		issecretvalue = function(v) return rawequal(v, SECRET) end
+		UnitHealth = function() return SECRET end
+		local gotCurve
+		UnitHealthPercent = function(u, pred, curve) gotCurve = curve; return SECRET end
+		E.ResetCurves(); E.UpdatePotions()
+		local st = E.potionState.health
+		assert(type(st) == "table" and st.hidden and rawequal(st.alpha, SECRET), "hidden: the game's answer")
+		assert(gotCurve and gotCurve.pts[2][1] == ns.db.hud.healthPct / 100, "curve at the threshold")
+		assert(E.potionSeen.health.why:find("^hidden: the game fades"), "why: " .. tostring(E.potionSeen.health.why))
+		assert(E.potionSeen.health.item == "Healing Potion")
+		-- the potion icon takes it as its opacity, in step-by-step mode too
+		local oldMode = ns.db.hud.mode
+		ns.db.hud.mode = "sequence"
+		local oldTracking = ns.Tracker.Tracking
+		ns.Tracker.Tracking = function() return true end
+		local hud = ns.Tracker.Widgets()
+		hud:Show()
+		ns.Tracker.RenderPotions()
+		assert(hud.potions.health.shown, "step-by-step: the potion icon is up, faded by the game")
+		-- and the game's per-frame ticks keep checking in step-by-step mode
+		E.potionState.health = "hide"
+		for _, f in ipairs(frames) do
+			local fn = f.scripts and f.scripts.OnUpdate
+			if fn then for _ = 1, 4 do pcall(fn, f, 0.11) end end
+		end
+		assert(type(E.potionState.health) == "table", "step-by-step: the ticker updates the potion")
+		ns.Tracker.Tracking = oldTracking
+		ns.db.hud.mode = oldMode
+		UnitHealth = function() return mockHealth end
+		UnitHealthPercent, issecretvalue, C_CurveUtil, Enum = nil, nil, oldCurve, oldEnum
+		E.ResetCurves()
+	end
 	inCombat = false; E.UpdatePotions()
 	assert(E.potionState.health == "hide", "out of combat: no potion prompt")
 	mockHealth = 1000
@@ -1995,5 +2041,59 @@ do
 	InCombatLockdown = oldLockdown
 	ns.Profiles.Delete(name)
 	print("  compact look ok")
+end
+
+------------------------------------------------------------------ supplies
+print("== supplies check")
+do
+	local T, SP = ns.Tracker, ns.Supplies
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	local BREAD, POT, ELIX = 4540, 118, 2458
+	local bag = { BREAD, POT }
+	local names = { [BREAD] = "Tough Hunk of Bread", [POT] = "Minor Healing Potion", [ELIX] = "Elixir of Minor Fortitude" }
+	local uses = { [BREAD] = "Food", [POT] = "Healing Potion", [ELIX] = "Health II" }
+	local counts = { [BREAD] = 10, [POT] = 1, [ELIX] = 2 }
+	local old = { C_Item, GetItemSpell, GetItemInfo, C_Container, IsInInstance }
+	C_Item = { GetItemNameByID = function(i) return names[i] end, GetItemCount = function(i) return counts[i] or 0 end }
+	GetItemSpell = function(i) if uses[i] then return uses[i], 1000 + i end end
+	GetItemInfo = function(i) if names[i] then return names[i], nil, nil, 5, 1 end end
+	C_Container = { GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
+		GetContainerItemID = function(b, s) return b == 0 and bag[s] or nil end,
+		GetItemCooldown = function() return 0, 0, 1 end }
+	IsInInstance = function() return false, "none" end
+	local oldLockdown = InCombatLockdown
+	InCombatLockdown = function() return false end
+	ns.db.supplies.on, ns.db.supplies.instance = true, false
+	SP.dirty = true
+	T.Refresh(true)
+	local items, icons = T._Watch()
+	local function icon(key)
+		for i, it in ipairs(items) do if it.supply and it.supply.key == key then return icons[i] end end
+	end
+	assert(#SP.Kinds() == 3, "warrior: food, healing potion, elixir (no drink, no mana potion)")
+	assert(icon("food") and not icon("food").shown, "10 bread: enough, hidden")
+	assert(icon("heal").shown and icon("heal").state == "low" and icon("heal").time:GetText() == "1", "1 potion: low, shows 1")
+	assert(not icon("elixir").shown, "elixirs: only with the instance setting")
+	SlashCmdList.ROTATIONBUILDER("supplies instance")
+	items, icons = T._Watch()
+	assert(icon("elixir").shown and icon("elixir").state == "missing" and icon("elixir").time:GetText() == "!", "instance setting: no elixir")
+	bag[3] = ELIX; SP.dirty = true; T.UpdateWatch()
+	assert(not icon("elixir").shown, "an elixir in the bags: hidden")
+	bag[1] = nil; bag[1], bag[2], bag[3] = POT, ELIX, nil; SP.dirty = true; T.UpdateWatch()
+	assert(icon("food").shown and icon("food").state == "missing", "no food: missing")
+	-- a shown icon sits where a hidden one would have been (no gaps)
+	local _, _, _, x1 = icon("food"):GetPoint(1)
+	assert(x1 ~= nil, "placed")
+	InCombatLockdown = function() return true end
+	T.UpdateWatch()
+	assert(not icon("food").shown and not icon("heal").shown, "in a fight: no supply icons")
+	InCombatLockdown = function() return false end
+	SlashCmdList.ROTATIONBUILDER("supplies off")
+	items = T._Watch()
+	assert(not icon("food"), "turned off: no supply icons")
+	C_Item, GetItemSpell, GetItemInfo, C_Container, IsInInstance = old[1], old[2], old[3], old[4], old[5]
+	InCombatLockdown = oldLockdown
+	ns.db.supplies.instance = false
+	print("  supplies check ok")
 end
 print("ALL CHECKS PASSED")

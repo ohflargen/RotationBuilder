@@ -454,6 +454,14 @@ local function WatchIcon(i)
 	a:SetToAlpha(0.3)
 	a:SetDuration(0.6)
 	b:SetScript("OnEnter", function(self)
+		if self.supply then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			local head, body = ns.Supplies.Tooltip(self.supply, self.state, self.count or 0)
+			GameTooltip:SetText(head, 1, 0.82, 0)
+			GameTooltip:AddLine(body, 0.6, 0.8, 1, true)
+			GameTooltip:Show()
+			return
+		end
 		if not self.spellID then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		ns.SetStepTooltip(GameTooltip, self.spellID)
@@ -472,9 +480,16 @@ function Tracker.UpdateWatch()
 	for i, item in ipairs(watchItems) do
 		local b = watchIcons[i]
 		local state, id, left = ns.Watch.State(item)
-		b.state, b.spellID, b.note = state, id, item.entry.note
-		b.icon:SetTexture(ns.SpellIcon(id))
-		b.time:SetText((state == "missing" or state == "wrong") and "!" or ns.Watch.FormatLeft(left))
+		b.state, b.spellID, b.note, b.supply = state, id, item.entry.note, item.supply
+		if item.supply then
+			-- (left = how many you have; the icon is the item, or a stand-in when none)
+			b.spellID, b.count = nil, left
+			b.icon:SetTexture(id and ns.SpellIcon(id) or item.supply.tex)
+			b.time:SetText(state == "missing" and "!" or tostring(left or ""))
+		else
+			b.icon:SetTexture(ns.SpellIcon(id))
+			b.time:SetText((state == "missing" or state == "wrong") and "!" or ns.Watch.FormatLeft(left))
+		end
 		if state == "fine" then b:Hide() else b:Show() end
 		if state == "missing" or state == "low" or state == "wrong" then
 			if state == "wrong" then b.ring:SetColorTexture(0.9, 0.1, 0.1, 1)
@@ -490,21 +505,30 @@ function Tracker.UpdateWatch()
 			b:SetAlpha(state == "up" and 0.5 or 0.8)
 		end
 	end
+	Tracker.PlaceWatchAgain() -- (close the gaps left by hidden icons)
 end
 
 -- Right-justify the watch icons over the spells: `right` is the x of the
 -- last spell's right edge. Minimal look: just above the HUD's top edge;
 -- classic: in their own row under the title.
+-- Hidden icons (a buff you shouldn't have that's off, supplies you have
+-- enough of) take no space.
+local lastRight
 local function PlaceWatch(right)
+	lastRight = right
 	local y = Classic() and -24 or (WATCH + 8)
 	right = math.max(right or 0, PAD + WatchWidth())
-	local n = #watchItems
-	for i = 1, n do
-		local b = watchIcons[i]
+	local shown = {}
+	for i = 1, #watchItems do
+		if watchIcons[i]:IsShown() then shown[#shown + 1] = watchIcons[i] end
+	end
+	local n = #shown
+	for i, b in ipairs(shown) do
 		b:ClearAllPoints()
 		b:SetPoint("TOPRIGHT", hud, "TOPLEFT", right - (n - i) * (WATCH + WGAP), y)
 	end
 end
+function Tracker.PlaceWatchAgain() if hud then PlaceWatch(lastRight) end end
 
 -- Which buffs to watch. Call before sizing the HUD.
 local function LayoutWatch()
@@ -1489,6 +1513,17 @@ function Tracker.PlaceExtras()
 			slot = slot + 1
 		end
 	end
+	-- Outside dynamic mode the potions go here too, past the others.
+	if Priority() or not hud.potions then return end
+	local x = -6 - slot * (S + 10)
+	for _, kind in ipairs({ "health", "mana" }) do
+		local b = hud.potions[kind]
+		if b:IsShown() then
+			b:ClearAllPoints()
+			b:SetPoint("CENTER", hud, "TOPLEFT", x - POTION / 2, Top() - ICON / 2)
+			x = x - POTION - 8
+		end
+	end
 end
 
 -- Show the survival bands (Survival.lua): bands[level] = { rung, alpha }.
@@ -1695,6 +1730,16 @@ end
 local function Apply(state, frame, regions, r, g, b)
 	if state == "hide" then frame:Hide(); return end
 	frame:Show()
+	if type(state) == "table" and state.hidden then
+		-- the game's hidden answer: it fades the frame in itself
+		for _, reg in ipairs(regions) do
+			if reg.SetVertexColor then reg:SetVertexColor(r or 1, g or 1, b or 1, 1)
+			elseif reg.SetTextColor then reg:SetTextColor(1, 1, 1, 1) end
+		end
+		if not pcall(frame.SetAlpha, frame, state.alpha) then frame:Hide() end
+		return
+	end
+	frame:SetAlpha(1)
 	if state == "show" then
 		for _, reg in ipairs(regions) do
 			if reg.SetVertexColor then reg:SetVertexColor(r or 1, g or 1, b or 1, 1)
@@ -1716,12 +1761,18 @@ end
 function Tracker.RenderPotions()
 	if not hud or not hud.potions then return end
 	local E = ns.Engine
-	local active = Priority() and Tracker.Tracking()
+	-- (every mode: in dynamic mode they sit left of the spells, otherwise
+	-- beside the survival icon)
+	local active = Tracker.Tracking()
 	if not buttons or #buttons == 0 then CollectButtons() end
 	for _, kind in ipairs({ "health", "mana" }) do
 		local item = E.potion[kind]
 		local state = (active and item and ns.db.hud.potions) and E.potionState[kind] or "hide"
 		local b = hud.potions[kind]
+		if item then
+			b.icon:SetTexture(ns.SpellIcon(-item))
+			b.key:SetText(Keybind(-item))
+		end
 		if hud:IsShown() then Apply(state, b, { b.icon, b.ring, b.key }) else b:Hide() end
 		-- Glow the action button(s) holding it.
 		local glow = ns.db.hud.glowBars ~= false and state or "hide"
@@ -1736,6 +1787,7 @@ function Tracker.RenderPotions()
 			end
 		end
 	end
+	if not Priority() then Tracker.PlaceExtras() end
 end
 
 local flashToken = 0

@@ -91,6 +91,12 @@ function W.Entries()
 			if first then out[#out + 1] = { entry = e, id = first } end
 		end
 	end
+	-- the supplies check (Supplies.lua): one icon per kind, hidden while you have enough
+	if ns.Supplies then
+		for _, k in ipairs(ns.Supplies.Kinds()) do
+			out[#out + 1] = { entry = { supply = k, note = k.tip }, supply = k }
+		end
+	end
 	return out
 end
 
@@ -126,6 +132,11 @@ end
 -- `avoid` entry "wrong" / "fine"), the spell to
 -- show, and seconds left (nil when it has no timer or can't be read).
 function W.State(item)
+	if item.supply then
+		-- "missing" / "low" / "fine" (hidden), the item, how many
+		local state, have, n = ns.Supplies.State(item.supply)
+		return state, have and -have or nil, n
+	end
 	if item.entry.avoid then
 		-- "wrong" while it's up in a group, else "fine" (the icon hides)
 		local buffs = PlayerBuffs() or lastSeen

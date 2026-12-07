@@ -313,6 +313,7 @@ local HELP = {
 	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
 	"|cffffff00/rb heal|r - priest party healing panel: health bars, heals light up as people get hurt, click to cast. /rb heal lock, /rb heal test, /rb heal renew|heal|flash|shield <percent>",
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
+	"|cffffff00/rb supplies [on|off|instance]|r - icons above the tracker when you're out of (or low on) food, drink, healing or mana potions; 'instance' also checks for an elixir before you leave town",
 	"|cffffff00/rb survival [on|off|<20-95>|test]|r - green-ringed icon beside the tracker when your health is low: what to press to stay alive (paladins for now). The number is the health % where it starts",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
@@ -369,6 +370,14 @@ local function HandleSlash(msg)
 		elseif w == "test" then ns.Survival.Preview() end
 		ns.Survival.Update()
 		ns.UI.ShowAlerts() -- the Alerts tab: settings, and what each rung would do now
+	elseif cmd == "supplies" or cmd == "supply" then
+		local s, w = ns.Supplies.Settings(), rest:lower()
+		if w == "on" or w == "off" then s.on = (w == "on")
+		elseif w == "instance" or w == "instances" or w == "elixir" then s.instance = not s.instance
+		else s.on = not s.on end
+		ns.Print("Supplies check", s.on and "on" or "off", "- elixirs", s.instance and "always" or "only inside instances")
+		ns.Tracker.Refresh(true)
+		if ns.UI.RefreshAlerts then ns.UI.RefreshAlerts() end
 	elseif cmd == "why" then
 		ns.UI.Show(ns.Engine.WhyReport())
 	elseif cmd == "potions" then
@@ -554,4 +563,5 @@ boot:SetScript("OnEvent", function(self, event, name)
 	ns.Healer.Init()
 	ns.Alerts.Init()
 	ns.Survival.Init()
+	ns.Supplies.Init()
 end)

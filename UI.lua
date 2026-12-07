@@ -198,12 +198,17 @@ local function RefreshAlerts()
 	w.trackerStop:SetChecked(ns.db.hud.interrupts ~= false)
 	local sv = ns.Survival.Settings()
 	w.survival:SetChecked(sv.on)
+	local sp = ns.Supplies.Settings()
+	w.supplies:SetChecked(sp.on)
+	w.elixir:SetChecked(sp.instance)
 	w.low.Set(sv.low)
 	w.size.Set(s.size)
 	w.alpha.Set(s.alpha)
 	w.hold.Set(s.hold)
 	w.move:SetText(ns.Alerts.Moving() and "Lock in place" or "Move")
 end
+
+UI.RefreshAlerts = RefreshAlerts
 
 local function BuildAlertsPage(page)
 	local A = ns.Alerts
@@ -230,12 +235,20 @@ local function BuildAlertsPage(page)
 	w.low = MakeSlider(page, "Survival: heal below", 20, 95, 5, 340, -176, "%d%% health",
 		function(v) ns.Survival.Settings().low = v end)
 
+	local function supplies(key) return function(v) ns.Supplies.Settings()[key] = v; ns.Tracker.Refresh(true) end end
+	w.supplies = Check(page, "Supplies check: out of food, drink or potions",
+		"Out of combat, an icon above the rotation tracker for anything you're out of or low on in your bags: food, drink (mana classes), healing and mana potions. Hover it to see what's missing. Each one hides while you have enough.",
+		0, -208, supplies("on"))
+	w.elixir = Check(page, "...and an elixir, for instances",
+		"Also check for an elixir or flask (such as Elixir of Fortitude) before you leave town. Inside an instance it's checked either way.",
+		0, -232, supplies("instance"))
+
 	w.size = MakeSlider(page, "Size", 50, 200, 5, 340, -28, "%d%%", function(v) A.Tune("size", v) end)
 	w.alpha = MakeSlider(page, "Opacity", 20, 100, 5, 340, -72, "%d%%", function(v) A.Tune("opacity", v) end)
 	w.hold = MakeSlider(page, "Shown for", 0.5, 6, 0.5, 340, -116, "%.1f s", function(v) A.Tune("time", v) end)
 
 	local b1 = MakeButton(page, "Show samples", 110, function() A.Samples(); ns.Survival.Preview() end)
-	b1:SetPoint("TOPLEFT", 0, -222)
+	b1:SetPoint("TOPLEFT", 0, -266)
 	w.move = MakeButton(page, "Move", 110, function() A.ToggleMove(); RefreshAlerts() end)
 	w.move:SetPoint("LEFT", b1, "RIGHT", 6, 0)
 	local b3 = MakeButton(page, "Reset look", 100, function() A.Reset(); RefreshAlerts() end)
@@ -335,7 +348,7 @@ function UI.SelectTab(i)
 		ns.ProfilesUI.Refresh()
 	elseif i == 4 then
 		RefreshAlerts()
-		DockReport(pages[4], 256)
+		DockReport(pages[4], 300)
 		currentView = function()
 			local lines = ns.Alerts.Status()
 			lines[#lines + 1] = ""

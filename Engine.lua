@@ -619,6 +619,7 @@ local MANA_WORDS = { "mana potion", "mana draught", "rejuvenation potion", "mana
 local MANA_CLASSES = { MAGE = true, PRIEST = true, WARLOCK = true, PALADIN = true, SHAMAN = true, DRUID = true, HUNTER = true }
 
 E.potion = { health = nil, mana = nil } -- item IDs (positive)
+E.HEAL_WORDS, E.MANA_WORDS, E.MANA_CLASSES = HEAL_WORDS, MANA_WORDS, MANA_CLASSES
 
 local function ItemLevelReq(item)
 	local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -627,6 +628,7 @@ local function ItemLevelReq(item)
 	if not ok then return 0, 0 end
 	return Num(req) or 0, Num(ilvl) or 0
 end
+E.ItemLevelReq = ItemLevelReq
 
 local function Matches(name, words)
 	name = name:lower()
@@ -664,55 +666,87 @@ function E.ScanPotions()
 	E.potion.mana = MANA_CLASSES[class] and best.mana and best.mana.item or nil
 end
 
--- Step colour curves so the game can decide "below X%" from a hidden value.
-local curves = {}
-function E.ResetCurves() wipe(curves) end
-
-local function StepCurve(pct)
-	if curves[pct] ~= nil then return curves[pct] or nil end
+-- Number step curve (1 below pct, 0 above): the way the survival icon reads
+-- hidden health, proven in game. The answer only ever goes to SetAlpha.
+local numCurves = {}
+local function NumCurve(pct)
+	if numCurves[pct] ~= nil then return numCurves[pct] or nil end
 	local c = false
-	if C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor then
-		local ok, curve = pcall(C_CurveUtil.CreateColorCurve)
+	if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType then
+		local ok, curve = pcall(C_CurveUtil.CreateCurve)
 		if ok and curve then
-			if Enum and Enum.LuaCurveType then pcall(curve.SetType, curve, Enum.LuaCurveType.Step) end
-			local ok1 = pcall(curve.AddPoint, curve, 0, CreateColor(1, 1, 1, 1))
-			local ok2 = pcall(curve.AddPoint, curve, pct / 100, CreateColor(1, 1, 1, 0))
-			if ok1 and ok2 then c = curve end
+			local ok1 = pcall(curve.SetType, curve, Enum.LuaCurveType.Step)
+			local ok2 = pcall(curve.AddPoint, curve, 0, 1)
+			local ok3 = pcall(curve.AddPoint, curve, pct / 100, 0)
+			if ok1 and ok2 and ok3 then c = curve end
 		end
 	end
-	curves[pct] = c
+	numCurves[pct] = c
 	return c or nil
 end
+function E.ResetCurves() wipe(numCurves) end
 
--- For one potion kind: "show" / "hide", or a colour object (secret) whose
--- alpha is 1 below the threshold and 0 above, for the widgets to apply.
+-- For one potion kind: "show" / "hide", or { hidden = true, alpha = the
+-- game's hidden answer } (1 below the threshold, 0 above) for the widgets
+-- to pass to SetAlpha. Never compare that answer, not even to nil.
+-- (why: what the last check in a fight decided, saved for /rb why and
+-- for reading the saved data after a /reload)
 local function PotionState(kind)
 	local item = E.potion[kind]
-	if not item or not ns.db.hud.potions or not InCombat() then return "hide" end
-	if ns.ItemCount(-item) == 0 then return "hide" end
-	if CooldownLeft(-item, ns.SpellName(-item)) > READY_SLACK then return "hide" end
+	if not InCombat() then return "hide" end
+	local seen = E.potionSeen[kind]
+	seen.checks = (seen.checks or 0) + 1
+	if not ns.db.hud.potions then seen.why = "potion reminder is off"; return "hide" end
+	if not item then
+		seen.why = kind == "mana" and not MANA_CLASSES[select(2, UnitClass("player")) or ""]
+			and "not a mana class" or "no potion found in your bags"
+		return "hide"
+	end
+	seen.item = ns.SpellName(-item)
+	local count = ns.ItemCount(-item)
+	if not (R(count) and count > 0) then seen.why = "none left"; return "hide" end
+	local left = CooldownLeft(-item, ns.SpellName(-item))
+	if left > READY_SLACK then seen.why = string.format("on cooldown (%ds)", math.floor(left)); return "hide" end
 	local pctNow, threshold
 	if kind == "health" then pctNow, threshold = HealthPct(), ns.db.hud.healthPct
 	else pctNow, threshold = ManaPct(), ns.db.hud.manaPct end
-	if pctNow then return pctNow < threshold and "show" or "hide" end
-	-- Hidden value: let the client evaluate the threshold.
-	local curve = StepCurve(threshold)
-	if not curve then return "hide" end
-	local ok, color
-	if kind == "health" and UnitHealthPercent then
-		ok, color = pcall(UnitHealthPercent, "player", true, curve)
-	elseif kind == "mana" and UnitPowerPercent then
-		ok, color = pcall(UnitPowerPercent, "player", 0, true, curve)
+	if pctNow then
+		seen.why = string.format("readable: %d%% (shows below %d%%)", math.floor(pctNow), threshold)
+		return pctNow < threshold and "show" or "hide"
 	end
-	if ok and color then return color end
+	-- Hidden value: let the game evaluate the threshold.
+	seen.why = string.format("hidden: the game fades the icon in below %d%%", threshold)
+	seen.hidden = (seen.hidden or 0) + 1
+	local curve = NumCurve(threshold)
+	if not curve then seen.why = "hidden, and the game's curve isn't available"; return "hide" end
+	local ok, alpha
+	if kind == "health" and UnitHealthPercent then
+		ok, alpha = pcall(UnitHealthPercent, "player", false, curve)
+	elseif kind == "mana" and UnitPowerPercent then
+		ok, alpha = pcall(UnitPowerPercent, "player", 0, false, curve)
+	end
+	if ok then return { hidden = true, alpha = alpha } end
+	seen.why = "hidden, and the game wouldn't read it: " .. tostring(alpha)
 	return "hide"
 end
 
 E.potionState = { health = "hide", mana = "hide" }
+E.potionSeen = { health = {}, mana = {} }
 function E.UpdatePotions()
-	E.potionState.health = PotionState("health")
-	E.potionState.mana = PotionState("mana")
+	for _, kind in ipairs({ "health", "mana" }) do
+		local ok, st = pcall(PotionState, kind)
+		if not ok then E.potionSeen[kind].why = "error: " .. tostring(st); st = "hide" end
+		E.potionState[kind] = st
+	end
 	if ns.Tracker.RenderPotions then ns.Tracker.RenderPotions() end
+	-- what the icon did (after drawing)
+	local hud = ns.Tracker.Widgets and ns.Tracker.Widgets()
+	if hud and hud.potions and InCombat() then
+		for kind, b in pairs(hud.potions) do
+			E.potionSeen[kind].icon = (b:IsShown() and "up (opacity up to the game)" or "hidden")
+				.. (hud:IsShown() and "" or ", tracker hidden")
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -774,6 +808,9 @@ frame:SetScript("OnUpdate", function(_, dt)
 	elapsed = elapsed + dt
 	if elapsed < 0.1 then return end
 	elapsed = 0
+	-- Potions in every mode (step-by-step too), ~3x a second.
+	ticks = ticks + 1
+	if ticks % 3 == 0 and ns.db and ns.Tracker.Tracking and ns.Tracker.Tracking() then E.UpdatePotions() end
 	if not Active() then return end
 	E.ahead = 0
 	if UnitCastingInfo then
@@ -782,8 +819,6 @@ frame:SetScript("OnUpdate", function(_, dt)
 		if endMS then E.ahead = math.max(endMS / 1000 - GetTime(), 0) end
 	end
 	if E.Update() then ns.Tracker.RenderPriority() end
-	ticks = ticks + 1
-	if ticks % 3 == 0 then E.UpdatePotions() end -- ~3x a second is plenty
 end)
 
 frame:SetScript("OnEvent", function(_, event, a1, a2, a3)
@@ -826,6 +861,9 @@ function E.Init()
 	end
 	E.ScanPotions()
 	E.Rebuild()
+	-- saved with the addon's data on /reload, so it can be read afterwards
+	E.potionSeen = { health = {}, mana = {} }
+	ns.db.potionSeen = E.potionSeen
 end
 
 ---------------------------------------------------------------------------
@@ -867,5 +905,12 @@ function E.WhyReport()
 		string.format(" (health < %d%%, mana < %d%%)", ns.db.hud.healthPct, ns.db.hud.manaPct)
 	lines[#lines + 1] = "  Healing: " .. (E.potion.health and ns.SpellName(-E.potion.health) or "none in bags")
 	lines[#lines + 1] = "  Mana:    " .. (E.potion.mana and ns.SpellName(-E.potion.mana) or "none in bags / not a mana class")
+	for _, kind in ipairs({ "health", "mana" }) do
+		local s = E.potionSeen[kind]
+		if s.checks then
+			lines[#lines + 1] = string.format("  %s, last check in a fight: %s; icon %s (%d checks)",
+				kind == "health" and "Healing" or "Mana", s.why or "-", s.icon or "-", s.checks)
+		end
+	end
 	return lines
 end
