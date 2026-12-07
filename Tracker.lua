@@ -216,12 +216,20 @@ ns.Tracker = Tracker
 local hud, chain, title, status
 local ICON, GAP, PAD, POTION = 36, 14, 10, 30
 
--- Two looks (/rb style):
---   classic  the original: dark backdrop, rotation name and step counter on
---            top, step numbers under the icons, "repeats" bracket
---   minimal  fully transparent, keybinds under the icons, nothing else
-local function Classic() return ns.db.hud.style ~= "minimal" end
+-- Three looks (/rb look):
+--   classic   the original: dark backdrop, rotation name and step counter on
+--             top, "repeats" bracket
+--   minimal   fully transparent, just the icons with your keys under them
+--   conveyor  transparent too: the spell to press stays in the middle, the
+--             next few on the right, your last few casts greyed on the left;
+--             each cast slides them all one place left (the son's "B+")
+local BELTS = { conveyor = true, compact = true }
+local function Classic() return ns.db.hud.style ~= "minimal" and not BELTS[ns.db.hud.style] end
 Tracker.Classic = Classic
+-- (both belt looks: "conveyor" and the short "compact" one)
+local function Conveyor() return BELTS[ns.db.hud.style] or false end
+Tracker.Conveyor = Conveyor
+Tracker.LOOKS = { "classic", "minimal", "conveyor", "compact" }
 
 -- The watch row (long buffs, Watch.lua) sits above the rotation when you
 -- know any of them.
@@ -229,7 +237,7 @@ local WATCH, WGAP = 22, 6
 local watchItems, watchIcons, watchTicker = {}, {}, nil
 -- Height the watch row adds inside the HUD (classic only: the minimal look
 -- puts it just above the HUD's top edge).
-local function WatchRow() return (#watchItems > 0 and ns.db.hud.style ~= "minimal") and (WATCH + 8) or 0 end
+local function WatchRow() return (#watchItems > 0 and Classic()) and (WATCH + 8) or 0 end
 local function WatchWidth() return #watchItems > 0 and (#watchItems * (WATCH + WGAP) - WGAP) or 0 end
 
 -- Icons start this far below the top edge (classic leaves a title row).
@@ -954,8 +962,171 @@ local function Resting()
 end
 Tracker.Resting = Resting
 
+---------------------------------------------------------------------------
+-- Conveyor look
+---------------------------------------------------------------------------
+
+-- Compact look: four spots. A fight starts with the spell to press in spot 1
+-- and the next three after it, like your rotation; after the first cast the
+-- highlight steps to spot 2 and stays there, the belt moving through it
+-- (one cast on the left, two to come on the right).
+local SIDE, CG = 3, 8 -- slots each side of the middle, gap between them
+local conv, convSlots
+Tracker.history = {} -- your recent casts in the rotation, oldest first
+local function Compact() return ns.db.hud.style == "compact" end
+-- How many spots on the left and the right of the middle right now.
+local function Sides()
+	if not Compact() then return SIDE, SIDE end
+	if #Tracker.history == 0 then return 0, 3 end
+	return 1, 2
+end
+-- (compact: four equal spots, each wide enough for the enlarged icon, so
+-- nothing shifts when the highlight steps from spot 1 to spot 2)
+local function Pitch() return Compact() and (ICON * 1.25 + CG) or (ICON + CG) end
+local function ConvWidth()
+	if Compact() then return 4 * ICON * 1.25 + 3 * CG end
+	return 2 * SIDE * (ICON + CG) + ICON * 1.25
+end
+Tracker.ConvWidth = ConvWidth
+
+local function ConvNode(i)
+	if not conv then
+		conv = ns.NewChain(hud, ICON, CG)
+		conv.keybinds = true
+	end
+	return conv:Node(i)
+end
+
+local function HideConveyor()
+	if not conv then return end
+	for _, n in ipairs(conv.nodes) do n.pulse:Stop(); n:Hide() end
+end
+Tracker.HideConveyor = HideConveyor
+
+-- Move the slots, offset by `shift` (the slide after a cast).
+local function PlaceConveyor(shift)
+	if not convSlots then return end
+	for _, s in ipairs(convSlots) do
+		s.node:ClearAllPoints()
+		s.node:SetPoint("CENTER", hud, "TOPLEFT", s.x + (shift or 0), Top() - ICON / 2)
+	end
+end
+
+-- The slide: everything starts one slot to the right and eases into place.
+local SLIDE = 0.18
+local slideFrame, slideLeft = nil, 0
+local function Slide()
+	if not hud then return end
+	if not slideFrame then
+		slideFrame = CreateFrame("Frame", nil, hud)
+		slideFrame:SetScript("OnUpdate", function(self, dt)
+			slideLeft = math.max(slideLeft - dt, 0)
+			PlaceConveyor(Pitch() * (slideLeft / SLIDE))
+			if slideLeft <= 0 then self:Hide() end
+		end)
+	end
+	slideLeft = SLIDE
+	slideFrame:Show()
+end
+
+-- kind: "done" (left), "next" (right), or for the middle "current",
+-- "wrong" (red flash) or "idle" (resting / waiting).
+local function FillSlot(n, id, kind, wait)
+	if not id then n.pulse:Stop(); n:Hide(); n.spellID = nil; return end
+	-- (the spell to press is enlarged; resting out of combat, it's the same
+	-- size as the rest, so the strip doesn't look lopsided)
+	local big = kind == "current" or kind == "wrong" or (kind == "idle" and not Resting())
+	local s = big and ICON * 1.25 or ICON
+	n:SetSize(s, s)
+	n.icon:SetSize(s - 4, s - 4)
+	n.ring:SetSize(s + 4, s + 4)
+	n.spellID, n.unknown, n.priority = id, nil, (ns.db.hud.mode == "priority") or nil
+	n.icon:SetTexture(ns.SpellIcon(id))
+	n.num:SetText(ns.Keybind and ns.Keybind(id) or "")
+	n.num:SetTextColor(1, 1, 1)
+	local left = wait or (big and 0 or CooldownLeft(id))
+	n.cdText:SetText((left >= 1 and left < 600) and string.format("%d", math.ceil(left)) or "")
+	if kind == "done" then
+		n.icon:SetDesaturated(true); n:SetAlpha(0.4); n.ring:Hide(); n.pulse:Stop()
+	elseif kind == "next" then
+		local cd = left >= 1
+		n.icon:SetDesaturated(cd); n:SetAlpha(cd and 0.5 or 0.85); n.ring:Hide(); n.pulse:Stop()
+	elseif kind == "idle" then
+		n.icon:SetDesaturated(false); n:SetAlpha(0.6); n.ring:Hide(); n.pulse:Stop()
+	else
+		local c = kind == "wrong" and COLOR.wrong or COLOR.current
+		n.icon:SetDesaturated(false); n:SetAlpha(1)
+		n.ring:SetColorTexture(c[1], c[2], c[3], 1); n.ring:Show()
+		if kind == "wrong" then n.pulse:Stop() else n.pulse:Play() end
+	end
+	n:Show()
+end
+
+-- cur: the spell to press (nil = none); nexts: what follows; waits:
+-- seconds until each of nexts is ready (dynamic mode; else read here).
+local function RenderConveyor(cur, nexts, waits, kind, x0)
+	local hist, slotW = Tracker.history, ICON + CG
+	local L, R = Sides()
+	local slots = {}
+	for i = 1, L do
+		local h = hist[#hist - L + i]
+		slots[i] = { node = ConvNode(i), id = h, kind = "done", x = x0 + (i - 1) * slotW + ICON / 2 }
+	end
+	local C = ICON * 1.25
+	local cx = x0 + L * slotW
+	slots[L + 1] = { node = ConvNode(L + 1), id = cur, kind = kind, x = cx + C / 2 }
+	for j = 1, R do
+		slots[L + 1 + j] = { node = ConvNode(L + 1 + j), id = nexts[j], kind = "next",
+			wait = waits and waits[j], x = cx + C + CG + (j - 1) * slotW + ICON / 2 }
+	end
+	if Compact() then
+		for i, s in ipairs(slots) do s.x = x0 + C / 2 + (i - 1) * (C + CG) end
+	end
+	for _, s in ipairs(slots) do FillSlot(s.node, s.id, s.kind, s.wait) end
+	for i = #slots + 1, #conv.nodes do conv.nodes[i]:Hide() end
+	convSlots = slots
+	PlaceConveyor(slideFrame and slideFrame:IsShown() and Pitch() * (slideLeft / SLIDE) or 0)
+end
+Tracker.RenderConveyor = RenderConveyor
+function Tracker._Conveyor() return conv, convSlots end -- (for the tests)
+
+-- Step-by-step: the steps after the current one, going round the loop.
+local function Upcoming(n)
+	local out, seq, i = {}, Tracker.seq, Tracker.step
+	if #seq == 0 then return out end
+	for _ = 1, n do
+		i = i + 1
+		if i > #seq then
+			if not Tracker.loopFrom then break end
+			i = Tracker.loopFrom
+		end
+		out[#out + 1] = seq[i]
+	end
+	return out
+end
+
+-- A cast to show on the left (and slide the rest along).
+function Tracker.PushHistory(id)
+	local h = Tracker.history
+	-- (compact: the first cast of a fight only moves the highlight to spot 2;
+	-- the spells stay put, so no slide)
+	local first = #h == 0
+	h[#h + 1] = id
+	while #h > SIDE do table.remove(h, 1) end
+	if Conveyor() and not (Compact() and first) then Slide() end
+end
+
 local function Render(flashWrong)
 	if not hud or #Tracker.seq == 0 then return end
+	if Conveyor() then
+		local rest = Resting()
+		local cur = (not Tracker.finished) and Tracker.seq[Tracker.step] or nil
+		local _, R = Sides()
+		RenderConveyor(cur, Upcoming(R), nil, rest and "idle" or (flashWrong and "wrong" or "current"), PAD)
+		UpdateStatus(rest and "|cff9d9d9dready|r" or nil)
+		Tracker.UpdateGlow()
+		return
+	end
 	if Resting() then
 		chain:SetStates(nil)
 		UpdateStatus("|cff9d9d9dready|r")
@@ -1031,7 +1202,15 @@ function Tracker.Refresh(keep)
 		end
 	end
 	Settle()
-	if #Tracker.seq > 0 then
+	if #Tracker.seq > 0 and Conveyor() then
+		chain:SetSpells({}, PAD, Top())
+		local w = ConvWidth()
+		PlaceWatch(PAD + w)
+		UpdateStatus()
+		hud:SetSize(math.max(w + PAD * 2, MinWidth()), Height())
+		Render()
+	elseif #Tracker.seq > 0 then
+		HideConveyor()
 		-- "repeats" bracket only in the classic look
 		local classic = Classic()
 		local loops = classic and Tracker.loopFrom ~= nil
@@ -1077,7 +1256,15 @@ end
 
 -- Look only (nil = the other one). Returns the new look.
 function Tracker.SetLook(look)
-	if look ~= "classic" and look ~= "minimal" then look = Classic() and "minimal" or "classic" end
+	local valid = false
+	for _, l in ipairs(Tracker.LOOKS) do if l == look then valid = true end end
+	if not valid then -- the next one round
+		local cur = ns.db.hud.style
+		look = "classic"
+		for i, l in ipairs(Tracker.LOOKS) do
+			if l == cur then look = Tracker.LOOKS[i % #Tracker.LOOKS + 1] end
+		end
+	end
 	ns.db.hud.style = look
 	Redraw()
 	return look
@@ -1400,6 +1587,44 @@ function Tracker.RenderPriority()
 
 	local px = PotionWidth()
 	local TOP = Top()
+	if Conveyor() then
+		-- the middle is what to press (or, when nothing's ready, the next one
+		-- dimmed); the right side is the queue with seconds until ready
+		chain:SetSpells({}, PAD + px, TOP)
+		local cur, kind, nexts, waits = nil, "idle", {}, {}
+		local first = 1
+		if E.now then
+			cur, kind = E.now.id, Resting() and "idle" or "current"
+		elseif E.queue[1] then
+			cur, first = E.queue[1].id, 2
+		end
+		for i = first, #E.queue do
+			local st = E.queue[i]
+			nexts[#nexts + 1] = st.id
+			waits[#waits + 1] = (not st.ready and st.wait) or 0
+		end
+		RenderConveyor(cur, nexts, waits, kind, PAD + px)
+		local w = ConvWidth()
+		PlaceWatch(PAD + px + w)
+		local slot = 0
+		for _, k in ipairs({ "health", "mana" }) do
+			local b, item = hud.potions[k], E.potion[k]
+			if item and ns.db.hud.potions then
+				b:ClearAllPoints()
+				b:SetPoint("CENTER", hud, "TOPLEFT", PAD + slot * (POTION + 8) + POTION / 2, TOP - ICON / 2)
+				b.icon:SetTexture(ns.SpellIcon(-item))
+				b.key:SetText(Keybind(-item))
+				slot = slot + 1
+			else
+				b:Hide()
+			end
+		end
+		hud:SetSize(math.max(w + px + PAD * 2, MinWidth()), Height())
+		Tracker.RenderPotions()
+		Tracker.UpdateGlow()
+		return
+	end
+	HideConveyor()
 	local w = chain:SetSpells(ids, PAD + px, TOP)
 	PlaceWatch(PAD + px + w)
 	if Classic() then
@@ -1621,7 +1846,12 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 			return
 		end
 		lastCastAt[ns.SpellName(spellID)] = GetTime()
+		if InRotation(spellID) or (Priority() and not (ns.Watch and ns.Watch.IsWatched(spellID))) then
+			Tracker.PushHistory(spellID)
+		end
 		OnCast(spellID, ns.Readable(castGUID) and castGUID or nil)
+		-- (a cast that didn't move the rotation still goes on the left)
+		if Conveyor() and not Priority() then Render() end
 	elseif event == "UNIT_SPELLCAST_START" then
 		if ns.Readable(spellID) and ns.Readable(castGUID) and castGUID then OnCastStart(spellID, castGUID) end
 	elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
@@ -1638,8 +1868,10 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		ClearDotTimers() -- fight over: the next pull starts with no DoTs up
+		wipe(Tracker.history) -- (the conveyor starts the next fight empty on the left)
 		local profile = ns.Profiles.Active()
-		if profile and profile.resetOnCombatEnd then Tracker.Reset() end
+		-- (the compact look always starts the next fight from step 1)
+		if profile and (profile.resetOnCombatEnd or ns.db.hud.style == "compact") then Tracker.Reset() end
 		Tracker.UpdateVisibility()
 		Render()
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" then

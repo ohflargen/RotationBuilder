@@ -303,7 +303,7 @@ local HELP = {
 	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
 	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
 	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (warlocks: Icy Veins Affliction leveling build). /rb talents debug: what the game reports",
-	"|cffffff00/rb look [classic|minimal]|r - how the tracker looks (the mode stays)",
+	"|cffffff00/rb look [classic|minimal|conveyor|compact]|r - how the tracker looks (the mode stays). Conveyor: the spell to press in the middle, the next ones on the right, your last casts on the left",
 	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
 	"|cffffff00/rb spec [weapon|talents|prot|ret]|r - paladins: pick rotations by weapon (shield = Protection, two-hander = Retribution; the default), by talents, or always one spec",
@@ -344,7 +344,7 @@ local function HandleSlash(msg)
 		local mode = ns.Tracker.SetMode(want)
 		ns.Print("Tracker mode:", mode == "priority"
 			and "|cff00ff00dynamic priority|r (built-in " .. ns.Engine.SpecLabel() .. " priority)"
-			or "|cffffd100step-by-step|r (your active profile)", "- the look stays", ns.db.hud.style == "minimal" and "minimal" or "classic")
+			or "|cffffd100step-by-step|r (your active profile)", "- the look stays", ns.db.hud.style or "classic")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "spec" then
 		local w = rest:lower()
@@ -384,9 +384,13 @@ local function HandleSlash(msg)
 		ns.Print("Potion reminder at", ns.db.hud.healthPct .. "% health,", ns.db.hud.manaPct .. "% mana")
 	elseif cmd == "look" then
 		local want = rest:lower()
-		local look = ns.Tracker.SetLook((want == "classic" or want == "minimal") and want or nil)
-		ns.Print("Tracker look:", look == "classic" and "|cffffd100classic|r (backdrop, name, step counter)"
-			or "|cffffd100minimal|r (transparent, keybinds)", "- the mode stays", ns.db.hud.mode == "priority" and "dynamic" or "step-by-step")
+		if want == "b+" or want == "belt" then want = "conveyor" end
+		local look = ns.Tracker.SetLook(want ~= "" and want or nil)
+		local says = { classic = "|cffffd100classic|r (backdrop, name, step counter)",
+			minimal = "|cffffd100minimal|r (transparent, keybinds)",
+			conveyor = "|cffffd100conveyor|r (spell to press in the middle, next on the right, last casts on the left)",
+			compact = "|cffffd100compact|r (four spots: starts at spot 1, then the highlight stays on spot 2 and the spells move through)" }
+		ns.Print("Tracker look:", says[look] or look, "- the mode stays", ns.db.hud.mode == "priority" and "dynamic" or "step-by-step")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "style" then
 		local want = rest:lower()

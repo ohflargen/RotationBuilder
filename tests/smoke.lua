@@ -1872,4 +1872,128 @@ do
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  seal of fury loop ok")
 end
+
+------------------------------------------------------------------ conveyor look
+print("== conveyor look")
+do
+	local T = ns.Tracker
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	ns.knownByName = nil
+	local name = ns.Profiles.Create("Conveyor test", { 772, 78, 1464, 6343 })
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive(name)
+	ns.db.hud.shown, ns.db.hud.mode = true, "sequence"
+	local oldLockdown = InCombatLockdown
+	InCombatLockdown = function() return true end
+	assert(T.SetLook("conveyor") == "conveyor" and ns.db.hud.style == "conveyor")
+	wipe(T.history) -- (casts from the earlier tests)
+	T.Reset()
+	local hud, chain = T.Widgets()
+	local conv, slots = T._Conveyor()
+	local function id(i) return slots[i].node.shown and slots[i].node.spellID or nil end
+	assert(#slots == 7, "3 left, the middle, 3 right")
+	assert(not chain.nodes[1].shown, "the classic chain is hidden")
+	assert(id(4) == 772 and slots[4].node.ring:IsShown(), "middle: the spell to press, ringed")
+	assert(id(5) == 78 and id(6) == 1464 and id(7) == 6343, "right: what comes next")
+	assert(id(1) == nil and id(2) == nil and id(3) == nil, "left: nothing cast yet")
+	local midX = slots[4].x
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 772)
+	conv, slots = T._Conveyor()
+	assert(id(4) == 78 and id(3) == 772, "after Rend: Heroic Strike in the middle, Rend on the left, got " .. tostring(id(4)))
+	assert(slots[4].x == midX, "the middle doesn't move")
+	assert(id(7) == 772, "the loop comes round on the right")
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 78)
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c3", 1464)
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c4", 6343)
+	conv, slots = T._Conveyor()
+	assert(id(1) == 78 and id(2) == 1464 and id(3) == 6343, "keeps the last 3, newest nearest the middle")
+	assert(id(4) == T.seq[T.step], "the middle is the current step (Rend is skipped while its bleed is up)")
+	-- a step on cooldown shows its seconds on the right
+	C_Spell.GetSpellCooldown = function(n)
+		if n == "Slam" then return { startTime = now, duration = 8 } end
+		return { startTime = 0, duration = 0 }
+	end
+	T.Reset()
+	conv, slots = T._Conveyor()
+	assert(id(6) == 1464 and slots[6].node.cdText:GetText() == "8", "cooldown seconds on an upcoming step, got " .. tostring(slots[6].node.cdText:GetText()))
+	C_Spell.GetSpellCooldown = nil
+	-- resting: nothing lit
+	InCombatLockdown = function() return false end
+	mockTarget = false
+	fire("PLAYER_REGEN_ENABLED")
+	conv, slots = T._Conveyor()
+	assert(not slots[4].node.ring:IsShown(), "resting: the middle isn't lit")
+	assert(#T.history == 0 and id(3) == nil, "a new fight starts with nothing on the left")
+	-- dynamic mode in the conveyor look
+	InCombatLockdown = function() return true end
+	T.SetMode("priority")
+	conv, slots = T._Conveyor()
+	assert(not chain.nodes[1].shown or chain.nodes[1].priority, "dynamic: drawn by the conveyor")
+	assert(slots and slots[4], "dynamic: conveyor slots")
+	T.SetMode("sequence")
+	-- the look button goes round all four
+	assert(T.SetLook() == "compact" and T.SetLook() == "classic" and T.SetLook() == "minimal" and T.SetLook() == "conveyor")
+	SlashCmdList.ROTATIONBUILDER("look classic")
+	assert(ns.db.hud.style == "classic", "/rb look classic")
+	conv, slots = T._Conveyor()
+	assert(not slots[4].node.shown, "conveyor hidden in another look")
+	assert(chain.nodes[1].shown, "the chain is back")
+	SlashCmdList.ROTATIONBUILDER("look conveyor")
+	assert(ns.db.hud.style == "conveyor", "/rb look conveyor")
+	SlashCmdList.ROTATIONBUILDER("look classic")
+	InCombatLockdown = oldLockdown
+	ns.Profiles.Delete(name)
+	print("  conveyor look ok")
+end
+
+------------------------------------------------------------------ compact look
+print("== compact look")
+do
+	local T = ns.Tracker
+	local name = ns.Profiles.Create("Compact test", { 772, 78, 1464, 6343 })
+	ns.Profiles.SetAuto(false); ns.Profiles.SetActive(name)
+	ns.db.hud.shown, ns.db.hud.mode = true, "sequence"
+	local oldLockdown = InCombatLockdown
+	InCombatLockdown = function() return true end
+	SlashCmdList.ROTATIONBUILDER("look compact")
+	assert(ns.db.hud.style == "compact", "/rb look compact")
+	wipe(T.history)
+	T.Reset()
+	local _, chain = T.Widgets()
+	local conv, slots = T._Conveyor()
+	local function at(i) return slots[i] and slots[i].node.shown and slots[i].node.spellID or nil end
+	assert(#slots == 4, "four spots, got " .. #slots)
+	assert(not chain.nodes[1].shown, "the classic chain is hidden")
+	assert(at(1) == 772 and slots[1].node.ring:IsShown(), "fight start: spot 1 lit")
+	assert(at(2) == 78 and at(3) == 1464 and at(4) == 6343, "then the rotation in order")
+	local x = {}
+	for i = 1, 4 do x[i] = slots[i].x end
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "k1", 772)
+	conv, slots = T._Conveyor()
+	assert(at(1) == 772 and not slots[1].node.ring:IsShown(), "spot 1: what you just cast, greyed")
+	assert(at(2) == 78 and slots[2].node.ring:IsShown(), "the highlight steps to spot 2")
+	assert(at(3) == 1464 and at(4) == 6343, "the rest stay put")
+	for i = 1, 4 do assert(slots[i].x == x[i], "same four spots, spot " .. i) end
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "k2", 78)
+	conv, slots = T._Conveyor()
+	assert(at(1) == 78 and at(2) == 1464 and slots[2].node.ring:IsShown(), "then the spells move through spot 2")
+	assert(at(4) ~= nil, "spot 4 filled from the loop")
+	assert(slots[2].x == x[2], "the highlight stays on spot 2")
+	-- leaving the fight puts it back to spot 1
+	InCombatLockdown = function() return false end
+	mockTarget = false
+	fire("PLAYER_REGEN_ENABLED")
+	conv, slots = T._Conveyor()
+	assert(#slots == 4 and slots[1].node.shown and not slots[1].node.ring:IsShown(), "resting: back to spot 1, not lit")
+	assert(at(1) == T.seq[T.step] and T.step <= 2, "resting: back to the start of the rotation, got step " .. T.step)
+	assert(slots[1].node:GetWidth() == slots[2].node:GetWidth(), "resting: all the same size")
+	InCombatLockdown = function() return true end
+	T.SetMode("priority")
+	conv, slots = T._Conveyor()
+	assert(slots and #slots == 4, "dynamic mode: four spots too")
+	T.SetMode("sequence")
+	assert(T.SetLook() == "classic", "the look button goes round after compact")
+	InCombatLockdown = oldLockdown
+	ns.Profiles.Delete(name)
+	print("  compact look ok")
+end
 print("ALL CHECKS PASSED")
