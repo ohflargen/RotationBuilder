@@ -81,6 +81,9 @@ function Chain:Node(i)
 				GameTooltip:AddLine("You already have this buff: skipped until it wears off.", 0.6, 0.8, 1, true)
 			elseif T.NotNow(self.spellID) then
 				GameTooltip:AddLine("Can't be used right now (needs a proc, a different stance or a shield, or you're in combat): skipped until it lights up.", 0.6, 0.8, 1, true)
+			elseif T.TooFew and T.TooFew(self.spellID) then
+				GameTooltip:AddLine(string.format("Area spell, and fewer than %d enemies on you: skipped until more join (/rb aoe).",
+					ns.Enemies.Settings().min), 0.6, 0.8, 1, true)
 			end
 		end
 		if self.hint then GameTooltip:AddLine(self.hint, 0.6, 0.8, 1, true) end
@@ -897,6 +900,13 @@ local function WrongCreature(id)
 end
 Tracker.WrongCreature = WrongCreature
 
+-- Area spells (Consecration) against a single enemy: skipped (Enemies.lua).
+local function TooFew(id)
+	if not id or ns.IsItem(id) or not ns.Enemies then return false end
+	return ns.Enemies.TooFew(id)
+end
+Tracker.TooFew = TooFew
+
 -- Move past steps to skip (not learned, a DoT that's still ticking, or a
 -- proc/stance step that can't be used right now); wrap to the loop start at
 -- the end. Returns "looped" when it wrapped.
@@ -904,7 +914,7 @@ local function Settle()
 	local seq, unknown = Tracker.seq, Tracker.unknown
 	local function skip(i)
 		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or OnCooldown(seq[i])
-			or WrongCreature(seq[i])
+			or WrongCreature(seq[i]) or TooFew(seq[i])
 	end
 	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
 	if Tracker.step <= #seq then return end
@@ -917,7 +927,7 @@ local function Settle()
 			-- failing that, the one that comes off cooldown soonest.
 			local first, ready, soonest, soonestLeft
 			for i = Tracker.loopFrom, #seq do
-				if not unknown[i] and not WrongCreature(seq[i]) then
+				if not unknown[i] and not WrongCreature(seq[i]) and not TooFew(seq[i]) then
 					first = first or i
 					if not NotNow(seq[i]) and not BuffUp(seq[i]) then
 						local left = CooldownLeft(seq[i])
@@ -964,13 +974,18 @@ local function UpdateStatus(extra)
 		title:SetText(name)
 	end
 	local n = #Tracker.seq
+	local text
 	if extra then
-		status:SetText(extra)
+		text = extra
 	elseif Tracker.finished then
-		status:SetText("|cff40ff40done|r")
+		text = "|cff40ff40done|r"
 	else
-		status:SetText(string.format("%d / %d", math.min(Tracker.step, n), n))
+		text = string.format("%d / %d", math.min(Tracker.step, n), n)
 	end
+	-- more than one enemy on you: "x3" (area spells are in)
+	local badge = ns.Enemies and ns.Enemies.Badge()
+	if badge then text = "|cffff9040" .. badge .. "|r  " .. text end
+	status:SetText(text)
 end
 
 -- Out of combat with no enemy targeted the rotation rests: no step lit,
@@ -1159,6 +1174,19 @@ local function Render(flashWrong)
 		UpdateStatus()
 	end
 	Tracker.UpdateGlow()
+end
+
+-- The number of enemies on you changed (Enemies.lua): an area spell you're
+-- waiting on may no longer be worth it, and the count badge needs redrawing.
+function Tracker.EnemiesChanged()
+	if not hud or #Tracker.seq == 0 or ns.db.hud.mode == "priority" then return end
+	if Tracker.untouched then
+		Tracker.step, Tracker.finished = 1, false
+		Settle()
+	elseif not Tracker.finished and TooFew(Tracker.seq[Tracker.step]) then
+		Settle()
+	end
+	Render()
 end
 
 -- Following your casts? Yes while the tracker is shown, and also while it's
@@ -1664,7 +1692,8 @@ function Tracker.RenderPriority()
 	PlaceWatch(PAD + px + w)
 	if Classic() then
 		title:SetText("Priority: " .. E.SpecLabel())
-		status:SetText(E.now and "" or "|cffaaaaaawaiting|r")
+		local badge = ns.Enemies and ns.Enemies.Badge()
+		status:SetText((badge and ("|cffff9040" .. badge .. "|r  ") or "") .. (E.now and "" or "|cffaaaaaawaiting|r"))
 	end
 	-- Gold pulsing ring only on a spell that's actually ready to press.
 	chain:SetStates(E.now and 1 or nil)
@@ -1949,7 +1978,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		-- have, a proc that just faded, or a step on cooldown? Move on.
 		local cur = Tracker.seq[Tracker.step]
 		if not Tracker.finished and #Tracker.seq > 0
-			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur)) then
+			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur)) then
 			Settle()
 			Render()
 		end

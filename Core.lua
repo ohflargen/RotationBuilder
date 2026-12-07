@@ -311,10 +311,12 @@ local HELP = {
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
 	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
-	"|cffffff00/rb heal|r - priest party healing panel: health bars, heals light up as people get hurt, click to cast. /rb heal lock, /rb heal test, /rb heal renew|heal|flash|shield <percent>",
+	"|cffffff00/rb heal|r - priest heal advisor: hover someone (e.g. in VuhDo) and the cheapest heal that covers what they're missing appears by your cursor. /rb heal opens its window (your heals per mana, suggested VuhDo clicks). /rb heal on|off, /rb heal emergency <percent>, /rb heal test (show the icons, and the health % the game sees)",
+	"|cffffff00/rb heal panel|r - the old click-to-heal party panel. /rb heal panel lock|test, /rb heal panel renew|heal|flash|shield <percent>",
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
 	"|cffffff00/rb supplies [on|off|instance]|r - icons above the tracker when you're out of (or low on) food, drink, healing or mana potions; 'instance' also checks for an elixir before you leave town",
 	"|cffffff00/rb survival [on|off|<20-95>|test]|r - green-ringed icon beside the tracker when your health is low: what to press to stay alive (paladins for now). The number is the health % where it starts",
+	"|cffffff00/rb aoe [on|off|<2-5>]|r - single target or a pack: area spells (Consecration) only come up with 2 or more enemies on you (needs enemy nameplates on, V). /rb aoe opens what it sees",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
 	"|cffffff00/rb last|r - detailed report of your last pull",
@@ -461,8 +463,44 @@ local function HandleSlash(msg)
 			ns.Print("Use: /rb ab <rotation A> vs <rotation B>   (e.g. /rb ab Seal & Judgement vs Crusader & Righteousness)")
 		end
 		if rest == "" or rest:lower() == "stop" then ns.UI.ShowHeadToHead() end
-	elseif cmd == "heal" then
+	elseif cmd == "aoe" then
+		local EN = ns.Enemies
+		local arg = rest:lower():match("^(%S*)")
+		local num = tonumber(arg)
+		if arg == "on" or arg == "off" then
+			EN.Settings().on = (arg == "on")
+			ns.Print(arg == "on" and ("Area spells only against " .. EN.Settings().min .. " or more enemies: on")
+				or "Area spells always in the rotation (single-target rule off)")
+		elseif num and num >= 2 and num <= 5 then
+			EN.Settings().min = math.floor(num)
+			ns.Print("Area spells need", math.floor(num), "or more enemies on you")
+		elseif arg ~= "" then
+			ns.Print("Use: /rb aoe, /rb aoe on|off, /rb aoe <2-5>")
+			return
+		end
+		if ns.Tracker.EnemiesChanged then ns.Tracker.EnemiesChanged() end
+		if arg == "" then ns.UI.Show(EN.Report) end
+	elseif cmd == "heal" and not rest:lower():match("^panel") then
+		local HA = ns.HealAdvisor
 		local arg, num = rest:lower():match("^(%S*)%s*(%d*)$")
+		if not HA.Data() then
+			ns.Print("The heal advisor is for priests so far.")
+		elseif arg == "on" or arg == "off" then
+			HA.Settings().on = (arg == "on")
+			ns.Print("Heal advisor icon", arg)
+		elseif arg == "emergency" and tonumber(num) and tonumber(num) >= 5 and tonumber(num) <= 90 then
+			HA.Settings().emergency = tonumber(num)
+			ns.Print("Heal advisor: Flash Heal below", num .. "% health")
+		elseif arg == "test" then
+			HA.Test()
+			ns.Print("Heal advisor test: all its icons by your cursor for 6 seconds. Until /reload, hovering someone shows the health % the game sees under the cursor.")
+		elseif arg == "" then
+			ns.UI.Show(HA.Report)
+		else
+			ns.Print("Use: /rb heal, /rb heal on|off, /rb heal emergency <5-90>, /rb heal panel")
+		end
+	elseif cmd == "heal" then
+		local arg, num = rest:lower():gsub("^panel%s*", ""):match("^(%S*)%s*(%d*)$")
 		if not ns.Healer.Data() then
 			ns.Print("The healing panel is for priests so far.")
 		elseif arg == "test" then
@@ -478,11 +516,11 @@ local function HandleSlash(msg)
 			if pct >= 1 and pct <= 100 and ns.Healer.SetThreshold(arg, pct) then
 				ns.Print("Healing panel:", arg, "lights up below", pct .. "%")
 			else
-				ns.Print("Use: /rb heal renew|heal|flash|shield <1-100>")
+				ns.Print("Use: /rb heal panel renew|heal|flash|shield <1-100>")
 			end
 		else
 			ns.Print("Healing panel", ns.Healer.Toggle() and "shown" or "hidden",
-				"- left-click Heal, shift-left Flash Heal, right-click Renew, shift-right Shield, middle Dispel. /rb heal lock, /rb heal test")
+				"- left-click Heal, shift-left Flash Heal, right-click Renew, shift-right Shield, middle Dispel. /rb heal panel lock, /rb heal panel test")
 		end
 	elseif cmd == "alerts" or cmd == "alert" then
 		local arg, val = rest:lower():match("^(%S*)%s*(.-)$")
@@ -560,7 +598,9 @@ boot:SetScript("OnEvent", function(self, event, name)
 	ns.Recorder.Init()
 	pcall(ns.Presets.Upgrade) -- refresh suggested rotations added by older versions
 	ns.Tracker.Init()
+	ns.Enemies.Init()
 	ns.Healer.Init()
+	ns.HealAdvisor.Init()
 	ns.Alerts.Init()
 	ns.Survival.Init()
 	ns.Supplies.Init()

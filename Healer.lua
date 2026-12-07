@@ -415,12 +415,11 @@ local function Create()
 	end)
 end
 
--- Shown? Your choice (/rb heal), else automatically while you're in a group.
+-- Shown only when you ask for it (/rb heal panel): the heal advisor works
+-- with VuhDo instead.
 local function Wanted()
 	if not H.Data() then return false end
-	local s = Settings()
-	if s.shown ~= nil then return s.shown end
-	return IsInGroup and IsInGroup() or false
+	return Settings().shown and true or false
 end
 
 -- Apply visibility and click bindings. Secure frames can't change in

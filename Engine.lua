@@ -447,6 +447,10 @@ local function Evaluate(st, ctx)
 		for _, c in ipairs(e.creature) do if c == ct then match = true end end
 		if ct and not match then return no("only vs " .. table.concat(e.creature, "/")) end
 	end
+	-- Area spells (Consecration) against a single enemy: not worth the mana.
+	if ns.Enemies and st.id > 0 and ns.Enemies.TooFew(st.id, st.name) then
+		return no("one enemy: area spells need " .. ns.Enemies.Settings().min .. "+")
+	end
 	-- Range. Melee abilities drop out entirely while you're at range; a shot
 	-- or spell that's out of range either drops out (you're too close to
 	-- shoot, e.g. the hunter dead zone) or waits dimmed in the queue (you're
@@ -516,6 +520,8 @@ local function Evaluate(st, ctx)
 	st.ready, st.wait, st.score, st.why = true, 0, score, "ready"
 	return st
 end
+
+E._Evaluate = Evaluate -- (for tests)
 
 local function Context()
 	return {

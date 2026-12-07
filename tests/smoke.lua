@@ -137,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Engine.lua", "Healer.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -751,6 +751,9 @@ do
 		return c and { startTime = c[1], duration = c[2] } or { startTime = 0, duration = 0 }
 	end
 	mockTarget, mockCreature = true, "Beast"
+	local EN = ns.Enemies
+	local oldCount, enemies = EN.Count, 2
+	EN.Count = function() return enemies, "on you" end -- (a pack: Consecration is in)
 	T.Reset()
 	for _, id in ipairs(T.seq) do assert(id ~= 19740 and id ~= 25780, "no Blessing / Righteous Fury steps") end
 	assert(T.seq[T.step] == 21082, "Seal of the Crusader first, got " .. tostring(T.seq[T.step]))
@@ -768,6 +771,29 @@ do
 	cds["Consecration"] = { now, 8 }; cast(26573)
 	assert(T.seq[T.step] == 679, "Exorcism/Holy Wrath skipped on a Beast; all recharging: the soonest (6 s), got " .. tostring(T.seq[T.step]))
 	assert(T.loopFrom and T.seq[T.loopFrom] == 20375, "the Crusader opener doesn't repeat")
+	-- one enemy on you: Consecration is skipped (in both modes)
+	local consIdx
+	for i, id in ipairs(T.seq) do if id == 26573 then consIdx = i end end
+	cds = {}
+	enemies = 1
+	assert(T.TooFew(26573) and not T.TooFew(679), "one enemy: only the area spell is skipped")
+	T.step, T.finished = consIdx, false; T.EnemiesChanged()
+	assert(T.seq[T.step] ~= 26573, "single target: moved past Consecration, got " .. tostring(T.seq[T.step]))
+	local st = ns.Engine._Evaluate({ id = 20924, name = "Consecration", entry = { id = 20924, w = 84 } }, { combat = true, target = true })
+	assert(not st.ready and st.why:find("one enemy"), "priority: Consecration out vs one enemy, got " .. tostring(st.why))
+	enemies = 3
+	assert(not T.TooFew(26573), "a pack of 3: Consecration is in")
+	assert(EN.Badge() == "x3", "badge x3, got " .. tostring(EN.Badge()))
+	enemies = nil
+	assert(not T.TooFew(26573) and EN.Badge() == nil, "can't tell (nameplates off): Consecration stays in")
+	enemies = 1
+	EN.Settings().on = false
+	assert(not T.TooFew(26573) and EN.Badge() == nil, "rule off: Consecration always in")
+	EN.Settings().on = true
+	EN.Settings().min = 3; enemies = 2
+	assert(T.TooFew(26573), "min 3: two enemies aren't enough")
+	EN.Settings().min = 2
+	EN.Count = oldCount
 	assert(T.WrongCreature(879))
 	mockCreature = "Undead"
 	assert(not T.WrongCreature(879), "Undead: Exorcism shows")
@@ -2096,4 +2122,259 @@ do
 	ns.db.supplies.instance = false
 	print("  supplies check ok")
 end
+------------------------------------------------------------------ heal advisor
+print("== heal advisor")
+do
+	local HA = ns.HealAdvisor
+	local saved = { UnitClass, UnitExists, UnitCanAssist, UnitHealth, UnitHealthMax, ns.ScanKnownSpells, level }
+	UnitClass = function() return "Priest", "PRIEST" end
+	level = 23
+	for name, ranks in pairs(HA.RANKS) do
+		for r, row in ipairs(ranks) do names[row[1]] = name end
+	end
+	names[17], names[527] = "Power Word: Shield", "Dispel Magic"
+	-- Scabs at 23: Lesser Heal 1-3, Heal 1, Flash Heal 1, Renew 1-3 (Heal rank 2 not trained)
+	local book = { 2050, 2052, 2053, 2054, 2061, 139, 6074, 6075, 17, 527 }
+	ns.ScanKnownSpells = function() return book end
+	ns.knownByName = nil
+	fire("SPELLS_CHANGED")
+	local hovered = true
+	UnitExists = function(u) return u == "mouseover" and hovered end
+	UnitCanAssist = function() return true end
+	local hp, maxHp = 1000, 1000
+	UnitHealth = function() return hp end
+	UnitHealthMax = function() return maxHp end
+	local function pick() local _, p = HA.Update(); return p and p.id, p end
+
+	-- Scabs's VuhDo today: Flash Heal on left-click, no slow heal bound
+	VUHDO_SPELL_ASSIGNMENTS = {
+		["1"] = { "", "1", "Flash Heal" }, ["2"] = { "", "2", "Renew" }, ["3"] = { "", "3", "Fear Ward" },
+		["shift2"] = { "shift-", "2", "Power Word: Shield" }, ["ctrl2"] = { "ctrl-", "2", "Dispel Magic" },
+		["ctrl1"] = { "ctrl-", "1", "Prayer of Healing" },
+	}
+	local opts = HA.Options()
+	assert(opts.fromVuhDo and #opts.direct == 1 and opts.direct[1].id == 2061, "only Flash Heal bound: it's the direct heal")
+	hp = 700
+	assert(pick() == 2061, "missing 300 with only Flash Heal bound: Flash Heal")
+	local report = table.concat(HA.Report(), "\n")
+	if os.getenv("SHOW_HEAL") then print(report) end
+	assert(report:find("\n  Left%s+Lesser Heal%s+[^\n]*change[^\n]*Flash Heal"), "basic heal on left-click instead of Flash Heal")
+	assert(report:find("Shift%-Left%s+Heal%s+[^\n]*change[^\n]*now nothing"), "big heal on shift-left")
+	assert(report:find("Shift%-Right%s+Power Word: Shield%s+[^\n]*ok") and report:find("\n  Right%s+Renew%s+[^\n]*ok"), "Shield and Renew already right")
+	assert(not report:find("Ctrl%-Left") and not report:find("Flash Heal%s+change"), "no Flash Heal or ctrl-left suggestion")
+	assert(report:find("At the trainer:[^\n]*Heal %(rank 2%) %(level 22%)"), "Heal rank 2 is waiting at the trainer")
+	assert(not report:find("At the trainer:[^\n]*Greater"), "Greater Heal isn't trainable at 23")
+
+	-- the suggested layout
+	-- (your layout, plus Flash Heal on ctrl-left to test the emergency icon)
+	VUHDO_SPELL_ASSIGNMENTS["1"] = { "", "1", "Lesser Heal" }
+	VUHDO_SPELL_ASSIGNMENTS["shift1"] = { "shift-", "1", "Heal" }
+	VUHDO_SPELL_ASSIGNMENTS["ctrl1"] = { "ctrl-", "1", "Flash Heal" }
+	opts = HA.Options()
+	assert(#opts.direct == 2 and opts.direct[1].id == 2053 and opts.direct[2].id == 2054, "Lesser Heal r3 and Heal r1")
+	assert(opts.emergency.id == 2061 and opts.hot.id == 6075, "Flash Heal for emergencies, Renew r3")
+	report = table.concat(HA.Report(), "\n")
+	assert(not report:find("change"), "layout matches: nothing to change")
+	hp = 950; assert(pick() == nil, "missing 50: nothing")
+	hp = 900; assert(pick() == 6075, "missing 100: Renew")
+	local oldHas = ns.Healer.HasAura
+	ns.Healer.HasAura = function(_, _, n) return n == "Renew" end
+	assert(pick() == nil, "Renew already on them: nothing")
+	ns.Healer.HasAura = oldHas
+	local id, p = pick()
+	hp = 800; id, p = pick()
+	assert(id == 2053 and p.short == "L" and p.rank == 3, "missing 200: Lesser Heal r3 on left-click")
+	local holder, icons = HA._Icons()
+	assert(holder.shown and icons[1].key:GetText() == "L" and icons[1].rank:GetText() == "", "icon with the click, no rank")
+	hp = 600; id, p = pick(); assert(id == 2054 and p.short == "S-L", "missing 400: Heal on shift-left")
+	hp = 300; assert(pick() == 2061, "30% health: Flash Heal")
+	-- a rank written in VuhDo counts as that rank
+	VUHDO_SPELL_ASSIGNMENTS["1"] = { "", "1", "Lesser Heal(Rank 2)" }
+	assert(HA.Options().direct[1].id == 2052, "Lesser Heal(Rank 2) bound: rank 2")
+	VUHDO_SPELL_ASSIGNMENTS["1"] = { "", "1", "Lesser Heal" }
+	-- without Flash Heal bound (your layout): no emergency icon, Heal covers big hits
+	VUHDO_SPELL_ASSIGNMENTS["ctrl1"] = nil
+	assert(HA.Options().emergency == nil and pick() == 2054, "30% with no Flash Heal bound: Heal")
+	assert(not table.concat(HA.Report(), "\n"):find("change"), "your layout: nothing to change")
+	VUHDO_SPELL_ASSIGNMENTS["shift1"] = { "shift-", "1", "Flash Heal(Rank 1)" }
+	local rep = table.concat(HA.Report(), "\n")
+	assert(not rep:find("change") and rep:find("Shift%-Left%s+Flash Heal%(Rank 1%)%s+[^\n]*ok"), "Flash Heal on shift-left is fine too")
+	VUHDO_SPELL_ASSIGNMENTS["shift1"] = { "shift-", "1", "Heal" }
+	VUHDO_SPELL_ASSIGNMENTS["ctrl1"] = { "ctrl-", "1", "Flash Heal" }
+
+	-- health hidden, max health readable: the game fades in the matching icon
+	issecretvalue = function(v) return v == "SECRET" end
+	local function stepEval(pts, x)
+		local y = 0
+		for _, pt in ipairs(pts) do if x >= pt[1] then y = pt[2] end end
+		return y
+	end
+	C_CurveUtil = { CreateCurve = function()
+		local c = { pts = {} }
+		function c:SetType() end
+		function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+		function c:Evaluate(x) return stepEval(self.pts, x) end
+		return c
+	end }
+	Enum.LuaCurveType = { Step = 1 }
+	local realHp = 800
+	UnitHealth = function() return "SECRET" end
+	UnitHealthPercent = function(_, _, curve) return curve:Evaluate(realHp / maxHp) end
+	local function lit()
+		local out = {}
+		for _, f in ipairs(icons) do if f.shown and f._a == 1 then out[#out + 1] = f.opt.id end end
+		return table.concat(out, ",")
+	end
+	Widget.SetAlpha = function(self, a) self._a = a end
+	assert(HA.Update() == "percent", "hidden health: by percent")
+	assert(lit() == "2053", "missing 200, hidden: Lesser Heal lit")
+	realHp = 600; HA.Update(); assert(lit() == "2054", "missing 400, hidden: Heal lit")
+	realHp = 300; HA.Update(); assert(lit() == "2061", "30%, hidden: only Flash Heal")
+	realHp = 980; HA.Update(); assert(lit() == "", "nearly full, hidden: nothing")
+	-- max health hidden too: curves over missing health
+	UnitHealthMax = function() return "SECRET" end
+	UnitHealthMissing = function() return 1000 - realHp end
+	realHp = 800
+	assert(HA.Update() == "missing" and lit() == "2053", "max hidden too: by missing health")
+	assert(HA.seen.percent > 0 and HA.seen.missing > 0, "counted")
+	-- a party member in VuhDo whose max health the fight hides: the one
+	-- noted before the fight is used
+	VUHDO_getCurrentMouseOver = function() return "party1" end
+	local oldEx = UnitExists
+	UnitExists = function(u) return u == "party1" end
+	HA.maxSeen.party1 = 1000
+	assert(HA.Update() == "percent" and lit() == "2053", "max hidden in a fight: remembered max, Lesser Heal lit")
+	assert(HA.seen.maxRemembered > 0, "counted as remembered")
+	HA.maxSeen.party1 = nil
+	assert(HA.Update() == "missing", "never noted: the missing-health curve")
+	-- party max hidden always, yours readable: estimated from yours (a warrior has more)
+	UnitHealthMax = function(u) if u == "player" then return 1000 end return "SECRET" end
+	local oldClass = UnitClass
+	UnitClass = function(u) if u == "party1" then return "Warrior", "WARRIOR" end return "Priest", "PRIEST" end
+	assert(HA.EstimateMax("party1") == 1300, "warrior: 1.3x your max")
+	realHp = 800 -- 20% down: 260 of an estimated 1300, so Heal
+	assert(HA.Update() == "percent" and lit() == "2054" and HA.seen.maxEstimated > 0, "estimated max: Heal lit")
+	UnitClass = oldClass
+	UnitHealthMax = function() return "SECRET" end
+	UnitHealthMissing = nil
+	realHp = 200
+	assert(HA.Update() == "emergencyOnly" and lit() == "2061", "max unknown: only the emergency heal, counted as such")
+	UnitHealthMissing = function() return 1000 - realHp end
+	realHp = 800
+	UnitHealthMax = function() return 900 end
+	HA.NoteMaxHealth()
+	assert(HA.maxSeen.party1 == 900 and HA.maxSeen.player == 900, "out of combat: max health noted for the group")
+	fire("GROUP_ROSTER_UPDATE")
+	assert(HA.maxSeen.party1 == 900, "group changed: noted again")
+	UnitHealthMax = function() return "SECRET" end
+	VUHDO_getCurrentMouseOver, UnitExists = nil, oldEx
+	wipe(HA.maxSeen)
+	-- nothing usable: nothing shown
+	UnitHealthMissing, UnitHealthPercent, C_CurveUtil = nil, nil, nil
+	HA.Update()
+	assert(not holder.shown, "no curves: hidden")
+	issecretvalue = nil
+	UnitHealthMax = function() return maxHp end
+	UnitHealth = function() return hp end
+
+	-- a party member in VuhDo, while the game hides "can I assist them?"
+	issecretvalue = function(v) return v == "SECRET" end
+	local oldExists, oldAssist = UnitExists, UnitCanAssist
+	UnitExists = function(u) return u == "party1" end
+	UnitCanAssist = function() return "SECRET" end
+	assert(HA.Unit() == nil, "no VuhDo, hidden answers: can't tell")
+	VUHDO_getCurrentMouseOver = function() return "party1" end
+	local u, from = HA.Unit()
+	assert(u == "party1" and from == "vuhdo", "VuhDo says who you're hovering")
+	UnitExists = function(u) return u == "party1" and "SECRET" end
+	assert(HA.Unit() == "party1", "hidden 'exists' counts as yes")
+	hp = 800; HA.Update()
+	assert(HA.seen.vuhdo > 0 and HA.seen.lastUnit == "party1 (vuhdo)", "counted as a VuhDo hover")
+	VUHDO_getCurrentMouseOver = function() return nil end
+	UnitExists = function(u) return u == "party1" end
+	assert(HA.Unit() == nil, "off the VuhDo frames: nobody")
+	VUHDO_getCurrentMouseOver, UnitExists, UnitCanAssist, issecretvalue = nil, oldExists, oldAssist, nil
+
+	-- /rb heal test: every icon side by side, even with nobody hovered
+	hovered = false
+	SlashCmdList.ROTATIONBUILDER("heal test")
+	assert(HA.Update() == "test" and holder.shown, "test mode shows")
+	local shownIcons = 0
+	for _, f in ipairs(icons) do if f.shown and f._a == 1 then shownIcons = shownIcons + 1 end end
+	assert(shownIcons == 4, "Renew, Lesser Heal, Heal, Flash Heal side by side")
+	now = now + 7
+	assert(HA.Update() == nil and not holder.shown, "test over: hidden again")
+	now = now - 7
+	HA.showPct, HA.preview = nil, nil
+	assert(HA.Update() == nil and not holder.shown, "nobody hovered: hidden")
+	hovered = true
+	SlashCmdList.ROTATIONBUILDER("heal off")
+	assert(HA.Update() == nil, "/rb heal off")
+	SlashCmdList.ROTATIONBUILDER("heal on")
+	SlashCmdList.ROTATIONBUILDER("heal emergency 50")
+	hp = 450; assert(pick() == 2061 and HA.Settings().emergency == 50, "/rb heal emergency 50")
+	HA.Settings().emergency = 35
+	VUHDO_SPELL_ASSIGNMENTS = nil
+	opts = HA.Options()
+	assert(not opts.fromVuhDo and #opts.direct == 2 and opts.emergency.id == 2061, "no VuhDo: all your heals")
+
+	Widget.SetAlpha = nil
+	UnitClass, UnitExists, UnitCanAssist, UnitHealth, UnitHealthMax, ns.ScanKnownSpells, level = unpack(saved)
+	fire("SPELLS_CHANGED")
+	ns.knownByName = nil
+	print("  heal advisor ok")
+end
+
+-- Single target or a pack: counting enemies from nameplates.
+do
+	local EN = ns.Enemies
+	local old = { UnitExists, UnitCanAttack, UnitIsDead, UnitAffectingCombat, UnitIsUnit, GetCVar }
+	-- nameplate1 = your target (on you), nameplate2 on you, nameplate3 on
+	-- Scabs, nameplate4 idle (not in the fight), nameplate5 friendly
+	local units = { target = true, party1 = true, nameplate1 = true, nameplate2 = true, nameplate3 = true,
+		nameplate4 = true, nameplate5 = true, nameplate1target = true, nameplate2target = true,
+		nameplate3target = true, targettarget = true }
+	local on = { nameplate1target = "player", targettarget = "player", nameplate2target = "player", nameplate3target = "party1" }
+	local hide, plates = false, "1"
+	UnitExists = function(u) return units[u] or false end
+	UnitCanAttack = function(_, u) return u == "target" or (u:find("^nameplate") ~= nil and u ~= "nameplate5") end
+	UnitIsDead = function() return false end
+	UnitAffectingCombat = function(u) return u ~= "nameplate4" end
+	UnitIsUnit = function(a, b)
+		if hide and a:find("target$") then return "SECRET" end
+		if on[a] then return on[a] == b end
+		if a == "nameplate1" and b == "target" then return true end
+		return a == b
+	end
+	GetCVar = function(k) if k == "nameplateShowEnemies" then return plates end end
+	local n, how = EN.Scan()
+	assert(n == 2 and how == "on you", "two on you (target counted once), got " .. tostring(n) .. " " .. tostring(how))
+	on.nameplate2target = "party1"
+	n = EN.Scan()
+	assert(n == 1, "one on you, one on Scabs: single target, got " .. tostring(n))
+	hide = true; issecretvalue = function(v) return v == "SECRET" end
+	n, how = EN.Scan()
+	assert(n == 3 and how == "in the fight", "who they're on hidden: count the 3 in the fight, got " .. tostring(n) .. " " .. tostring(how))
+	hide, plates = false, "0"; issecretvalue = nil
+	n = EN.Scan()
+	assert(n == nil, "nameplates off: can't tell")
+	plates = "1"
+	units.nameplate1 = nil -- your target without a nameplate still counts
+	on.nameplate2target = "player"
+	n = EN.Scan()
+	assert(n == 2, "target without a plate + one plate on you, got " .. tostring(n))
+	-- the window, and the slash command
+	local text = table.concat(EN.Report(), "\n")
+	assert(text:find("Consecration") and text:find("2 or more"), "report names the rule")
+	SlashCmdList.ROTATIONBUILDER("aoe 3")
+	assert(EN.Settings().min == 3)
+	SlashCmdList.ROTATIONBUILDER("aoe off")
+	assert(EN.Settings().on == false)
+	SlashCmdList.ROTATIONBUILDER("aoe on"); SlashCmdList.ROTATIONBUILDER("aoe 2")
+	assert(EN.Settings().on and EN.Settings().min == 2)
+	SlashCmdList.ROTATIONBUILDER("aoe")
+	UnitExists, UnitCanAttack, UnitIsDead, UnitAffectingCombat, UnitIsUnit, GetCVar = unpack(old, 1, 6)
+	print("  enemy count ok")
+end
+
 print("ALL CHECKS PASSED")
