@@ -64,6 +64,25 @@ local function TargetKind(p)
 	return (p.targets or 0) > 1 and "multi" or "single"
 end
 
+-- What a pull is grouped under in comparisons: the rotation profile the
+-- tracker was following, plus the label as an extra tag when you set one
+-- ("Seal Rotation [new gear]"). Pulls from before profile tagging, or with
+-- no profile active, go by their label alone.
+function ns.GroupName(profile, label)
+	if not profile then return label or "default" end
+	if label and label ~= "default" and label ~= profile then
+		return profile .. " [" .. label .. "]"
+	end
+	return profile
+end
+
+function ns.PullGroup(p) return ns.GroupName(p.profile, p.label) end
+
+-- The group the next pull will be saved under.
+function ns.CurrentGroup()
+	return ns.GroupName(ns.Profiles.ActiveName(), ns.db.settings.label)
+end
+
 ---------------------------------------------------------------------------
 -- Aggregation
 ---------------------------------------------------------------------------
@@ -199,10 +218,11 @@ function ns.CompareReport(level)
 		lines[#lines + 1] = "No pulls recorded yet for this spec at " .. title .. "."
 		lines[#lines + 1] = ""
 		lines[#lines + 1] = "How to use:"
-		lines[#lines + 1] = "  1. Set a label for the rotation you want to try:  /rb label rend-first"
-		lines[#lines + 1] = "  2. Fight a handful of mobs with that rotation."
-		lines[#lines + 1] = "  3. Switch label, try the other rotation:  /rb label slam-spam"
+		lines[#lines + 1] = "  1. Pick the rotation profile you want to try in the tracker (tab 2)."
+		lines[#lines + 1] = "  2. Fight a handful of mobs with it. Each fight is saved under that profile."
+		lines[#lines + 1] = "  3. Switch to another profile and fight a few more."
 		lines[#lines + 1] = "  4. Come back here and compare."
+		lines[#lines + 1] = "  (Optional: /rb label <tag> adds a tag, e.g. 'new gear', to tell fights with the same profile apart.)"
 		return lines
 	end
 
@@ -215,10 +235,11 @@ function ns.CompareReport(level)
 			byLevel[p.level] = L
 			levels[#levels + 1] = p.level
 		end
-		local key = p.label .. "\0" .. TargetKind(p)
+		local name = ns.PullGroup(p)
+		local key = name .. "\0" .. TargetKind(p)
 		local g = L.groups[key]
 		if not g then
-			g = NewGroup(p.label, TargetKind(p), p.level)
+			g = NewGroup(name, TargetKind(p), p.level)
 			L.groups[key] = g
 			L.order[#L.order + 1] = g
 		end
@@ -259,7 +280,7 @@ function ns.CompareReport(level)
 			lines[#lines + 1] = fmt("  %sBest single-target rotation so far at level %d: %s (%.1f DPS)%s%s",
 				C_GOOD, lvl, best.g.label, best.s.dps, C_END, note)
 		elseif #scored > 1 then
-			lines[#lines + 1] = fmt("  %sNeed at least 3 single-target pulls per label (with damage data) to pick a winner.%s", C_DIM, C_END)
+			lines[#lines + 1] = fmt("  %sNeed at least 3 single-target pulls per rotation (with damage data) to pick a winner.%s", C_DIM, C_END)
 		end
 
 		-- Spells you have at this level but none of these rotations pressed
@@ -299,13 +320,13 @@ function ns.CompareReport(level)
 	return lines
 end
 
--- How many pulls (and pulls with damage data) a label has at a level,
--- for the current class + spec.
-function ns.CountPulls(label, level)
+-- How many pulls (and pulls with damage data) a group (ns.PullGroup) has at
+-- a level, for the current class + spec.
+function ns.CountPulls(group, level)
 	local pulls = SelectPulls(level)
 	local n, nd = 0, 0
 	for _, p in ipairs(pulls) do
-		if p.label == label then
+		if ns.PullGroup(p) == group then
 			n = n + 1
 			if p.hasDamage and TargetKind(p) == "single" then nd = nd + 1 end
 		end
@@ -330,8 +351,9 @@ function ns.BestSequence(level, maxLen)
 		local groups = {}
 		for _, p in ipairs(pulls) do
 			if p.hasDamage and TargetKind(p) == "single" and #p.castID > 0 and (not requireGear or gearOK(p)) then
-				local g = groups[p.label]
-				if not g then g = { dmg = 0, dur = 0, n = 0 }; groups[p.label] = g end
+				local name = ns.PullGroup(p)
+				local g = groups[name]
+				if not g then g = { dmg = 0, dur = 0, n = 0 }; groups[name] = g end
 				g.dmg, g.dur, g.n = g.dmg + p.dmgDone, g.dur + p.dur, g.n + 1
 				local dps = p.dmgDone / math.max(p.dur, 0.1)
 				if not g.bestP or dps > g.bestDps then g.bestP, g.bestDps = p, dps end
@@ -556,7 +578,7 @@ function ns.LastPullReport()
 
 	local p, m = last, ns.Metrics(last)
 	local lines = {}
-	lines[#lines + 1] = fmt("%sLast pull: [%s], level %d %s, %s%s", C_HEAD, p.label, p.level, p.spec, date("%Y-%m-%d %H:%M", p.time), C_END)
+	lines[#lines + 1] = fmt("%sLast pull: [%s], level %d %s, %s%s", C_HEAD, ns.PullGroup(p), p.level, p.spec, date("%Y-%m-%d %H:%M", p.time), C_END)
 	lines[#lines + 1] = fmt("Duration %.1fs, %d casts (%.1f/min), ~%d%% downtime, %s capped %d%%",
 		p.dur, #p.castT, m.cpm, m.idlePct, PowerName(p.power), m.capPct)
 	if m.dps then
@@ -609,7 +631,7 @@ function ns.StatusReport()
 		C_HEAD .. "RotationBuilder " .. ns.VERSION .. " status" .. C_END,
 		"",
 		fmt("Character: %s, level %d, spec: %s", key, UnitLevel("player"), ns.GetSpec()),
-		fmt("Current label: %s%s%s", C_GOOD, ns.db.settings.label, C_END),
+		fmt("New pulls saved as: %s%s%s", C_GOOD, ns.CurrentGroup(), C_END),
 		fmt("Recording now: %s", ns.Recorder.IsRecording() and "yes" or "no"),
 		fmt("Pulls stored: %d for this character, %d total (max %d)", mine, total, ns.db.settings.maxPulls),
 		fmt("Minimum pull length: %ss", ns.db.settings.minDuration),

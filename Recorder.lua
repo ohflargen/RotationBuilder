@@ -168,6 +168,25 @@ local function FillDamage(p)
 		if taken then p.dmgTaken = taken end
 	end
 
+	-- Healing, absorbs and the rest (for the Compare-two report). Not being
+	-- listed in a session means none of it this fight: 0.
+	local function Extra(meterType, withSpells)
+		if meterType == nil then return nil end
+		local amt, s, id = DM.MyTotal(meterType)
+		if amt then
+			return amt, withSpells and DM.MySpells(meterType, s, id) or nil
+		elseif s == "player not in session" then
+			return 0
+		end
+	end
+	local heal, healSp = Extra(T.HealingDone, true)
+	if heal then p.healDone = heal; if healSp and next(healSp) then p.healBySpell = healSp end end
+	local abs, absSp = Extra(T.Absorbs, true)
+	if abs then p.absorbs = abs; if absSp and next(absSp) then p.absorbBySpell = absSp end end
+	p.avoidable = Extra(T.AvoidableDamageTaken)
+	p.deaths = Extra(T.Deaths)
+	p.interrupts = Extra(T.Interrupts)
+
 	-- Every enemy you hit shows up as a source in "enemy damage taken".
 	if T.EnemyDamageTaken ~= nil then
 		local session = DM.LatestSession(T.EnemyDamageTaken)
@@ -206,12 +225,27 @@ end
 -- seconds out of combat. A Seal or buff cast just before pulling belongs to
 -- the fight, and the game hides your mana from addons once combat starts.
 local PRE_PULL = 6
-local preCasts, manaSamples = {}, {}
+local preCasts, manaSamples, healthSamples = {}, {}, {}
 local lastMana -- last mana we could read out of combat (no updates come while it's full)
+local lastHealth
+-- The last saved pull and when its fight ended: the time until the next
+-- pull is its rest (drinking, eating, walking to the next mob).
+local lastSaved, lastEndT
 
 local function ReadMana()
 	local mana = UnitPower("player", 0)
 	if Readable(mana) and type(mana) == "number" then return mana end
+end
+
+-- Your own health is hidden from addons in combat; readable out of it.
+local function ReadHealth()
+	local h = UnitHealth("player")
+	if Readable(h) and type(h) == "number" then return h end
+end
+
+local function ReadMax(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok and Readable(v) and type(v) == "number" and v > 0 then return v end
 end
 
 -- Drop entries older than the pre-pull window. keepEntry: keep the newest
@@ -232,6 +266,26 @@ local function SampleMana()
 	Trim(manaSamples, now, true)
 end
 
+local function SampleHealth()
+	if cur then return end
+	local h = ReadHealth()
+	if not h then return end
+	lastHealth = h
+	local now = GetTime()
+	healthSamples[#healthSamples + 1] = { t = now, mana = h } -- (same shape as mana)
+	Trim(healthSamples, now, true)
+end
+
+-- The most you had in the last few seconds before the pull.
+local function PrePull(samples, now, read, last)
+	Trim(samples, now, true)
+	local v = read()
+	for _, s in ipairs(samples) do
+		if not v or s.mana > v then v = s.mana end
+	end
+	return v or last
+end
+
 local function StartPull()
 	local _, classFile = UnitClass("player")
 	local _, powerToken = UnitPowerType("player")
@@ -245,6 +299,7 @@ local function StartPull()
 		weapon = ns.WeaponKind(), -- shield / twohand / other
 		level = UnitLevel("player"),
 		label = ns.db.settings.label,
+		profile = ns.Profiles.ActiveName(), -- the rotation the tracker was showing
 		time = time(),
 		power = powerToken,
 		startT = now,
@@ -255,12 +310,13 @@ local function StartPull()
 	}
 	-- Mana at the pull (mana users), to see what each rotation costs: the most
 	-- you had in the last few seconds, i.e. before any pre-pull casts.
-	Trim(manaSamples, now, true)
-	local start = ReadMana()
-	for _, s in ipairs(manaSamples) do
-		if not start or s.mana > start then start = s.mana end
+	cur.manaStart = PrePull(manaSamples, now, ReadMana, lastMana)
+	cur.healthStart = PrePull(healthSamples, now, ReadHealth, lastHealth)
+	-- The time since the last fight is that fight's rest.
+	if lastSaved and lastEndT and lastSaved.char == cur.char then
+		lastSaved.gapAfter = round1(now - lastEndT)
 	end
-	cur.manaStart = start or lastMana
+	lastSaved = nil
 	Trim(preCasts, now)
 	cur.preID = {}
 	for _, c in ipairs(preCasts) do cur.preID[#cur.preID + 1] = c.id end
@@ -274,7 +330,7 @@ local function Announce(p)
 	local m = ns.Metrics(p)
 	local dps = m.dps and string.format("%.1f DPS, ", m.dps) or "DPS n/a, "
 	ns.Print(string.format("pull saved [%s] %.1fs, %s%d casts, ~%d%% downtime",
-		p.label, p.dur, dps, #p.castT, m.idlePct))
+		ns.PullGroup(p), p.dur, dps, #p.castT, m.idlePct))
 end
 
 local function EndPull()
@@ -285,11 +341,12 @@ local function EndPull()
 
 	local dur = GetTime() - p.startT
 	local settings = ns.db.settings
+	lastEndT = GetTime()
 	if dur < settings.minDuration or #p.castT == 0 then return end
 
 	local saved = {
 		v = p.v, char = p.char, class = p.class, spec = p.spec, weapon = p.weapon, level = p.level,
-		label = p.label, time = p.time, power = p.power,
+		label = p.label, profile = p.profile, time = p.time, power = p.power,
 		dur = round1(dur),
 		castT = p.castT, castID = p.castID,
 		dmgDone = 0, dmgTaken = 0, bySpell = {}, targets = 0,
@@ -308,15 +365,33 @@ local function EndPull()
 		end
 	end
 	ManaUsed()
+	-- Health lost: before the pull vs after it (hidden during the fight).
+	-- Negative if you healed up past where you started.
+	local function HealthLost()
+		local h = p.healthStart and ReadHealth()
+		if h then
+			saved.healthLost = p.healthStart - h
+			saved.healthMax = ReadMax(UnitHealthMax, "player")
+		end
+	end
+	HealthLost()
+	saved.manaMax = ReadMax(UnitPowerMax, "player", 0)
 
 	local pulls = ns.db.pulls
 	pulls[#pulls + 1] = saved
 	while #pulls > settings.maxPulls do table.remove(pulls, 1) end
 	if ns.AB then ns.AB.PullSaved(saved) end
+	lastSaved = saved
 
 	-- Give the damage meter a moment to close the session, then read it.
 	C_Timer.After(1, function()
 		if not saved.manaUsed then ManaUsed() end
+		if not saved.healthLost then HealthLost() end
+		if not saved.manaMax then saved.manaMax = ReadMax(UnitPowerMax, "player", 0) end
+		-- Learn what each spell cast costs while it's readable (out of combat).
+		if ns.ManaCost then
+			for _, id in ipairs(saved.castID) do ns.ManaCost(id) end
+		end
 		FillDamage(saved)
 		Announce(saved)
 		if ns.UI.OnPullSaved then ns.UI.OnPullSaved() end
@@ -354,8 +429,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
 		UpdatePower()
 		SampleMana()
+	elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+		SampleHealth()
 	elseif event == "PLAYER_TARGET_CHANGED" then
 		SampleMana() -- (picking a target is usually the start of a pull)
+		SampleHealth()
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		StartPull()
 	elseif event == "PLAYER_REGEN_ENABLED" then
@@ -366,6 +444,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
 		if not InCombatLockdown() then ns.SnapshotKnownSpells() end
 		SampleMana()
+		SampleHealth()
 	end
 end)
 
@@ -380,6 +459,8 @@ function Recorder.Init()
 	frame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 	frame:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 	frame:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
+	frame:RegisterUnitEvent("UNIT_HEALTH", "player")
+	frame:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
 
 	Recorder.sources.dmAvailable = DM.Available()
 

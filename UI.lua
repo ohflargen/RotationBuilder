@@ -56,7 +56,7 @@ end
 
 local function UpdateTestHint()
 	if not testHint then return end
-	local label, level = ns.db.settings.label, UnitLevel("player")
+	local label, level = ns.CurrentGroup(), UnitLevel("player")
 	local n, nd = ns.CountPulls(label, level)
 	local name = "|cff40ff40" .. label .. "|r"
 	if n == 0 then
@@ -66,17 +66,17 @@ local function UpdateTestHint()
 		testHint:SetText(string.format("%s: %d fight(s) at level %d. Fight %d more to rank it%s.",
 			name, n, level, MIN_RANKED - nd, extra))
 	else
-		testHint:SetText(string.format("%s has %d fights at level %d and is ranked below. Change the name to test another rotation, or build a profile from the winner.",
+		testHint:SetText(string.format("%s has %d fights at level %d and is ranked below. Switch the tracker to another profile to test it, or build a profile from the winner.",
 			name, n, level))
 	end
 end
 
 local function BuildTestPage(page)
 	Text(page, "GameFontHighlight",
-		"|cffffd1001.|r Name the rotation you're trying   |cffffd1002.|r Fight 3+ similar mobs   |cffffd1003.|r Compare, then try another",
+		"|cffffd1001.|r Pick a profile in the tracker   |cffffd1002.|r Fight 3+ similar mobs   |cffffd1003.|r Compare, then try another",
 		0, 0, 652)
 
-	Text(page, "GameFontNormal", "Rotation you're testing:", 0, -28)
+	Text(page, "GameFontNormal", "Extra tag (optional):", 0, -28)
 	labelBox = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
 	labelBox:SetSize(180, 20)
 	labelBox:SetPoint("TOPLEFT", 176, -24)
@@ -94,7 +94,7 @@ local function BuildTestPage(page)
 	applyBtn:SetPoint("LEFT", labelBox, "RIGHT", 6, 0)
 	local example = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	example:SetPoint("LEFT", applyBtn, "RIGHT", 8, 0)
-	example:SetText("e.g. rend-first, slam-spam")
+	example:SetText("e.g. new gear; 'default' = none")
 
 	testHint = Text(page, "GameFontHighlightSmall", "", 0, -54, 652)
 
@@ -104,9 +104,18 @@ local function BuildTestPage(page)
 	b1:SetPoint("TOPLEFT", 0, -78)
 	local b2 = MakeButton(page, "All levels", 90, function() UI.ShowCompare("all") end)
 	b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
+	local b4 = MakeButton(page, "Compare two", 100, function() UI.ShowVersus() end)
+	b4:SetPoint("LEFT", b2, "RIGHT", 6, 0)
+	b4:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:SetText("Compare two", 1, 1, 1)
+		GameTooltip:AddLine("Your two most-fought rotations side by side: kills per 10 minutes counting rest, mana, damage taken, healing, and the best spell per mana. Pick others with /rb vs <A> vs <B>, or by weapon: /rb vs shield vs twohand.", nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	b4:SetScript("OnLeave", GameTooltip_Hide)
 	local b3 = MakeButton(page, "Head-to-head", 110, function() UI.ShowHeadToHead() end)
-	b3:SetPoint("LEFT", b2, "RIGHT", 6, 0)
-	local go = MakeButton(page, "Found a winner?  Build a profile  >", 230, function() UI.SelectTab(2) end)
+	b3:SetPoint("LEFT", b4, "RIGHT", 6, 0)
+	local go = MakeButton(page, "Build a profile  >", 150, function() UI.SelectTab(2) end)
 	go:SetPoint("TOPRIGHT", 0, -78)
 end
 
@@ -388,6 +397,11 @@ end
 -- Head-to-head test results (ABTest.lua); stays current after each pull.
 function UI.ShowHeadToHead()
 	UI.Show(ns.AB.Report, 1)
+end
+
+-- Compare two rotations side by side (Versus.lua); stays current after each pull.
+function UI.ShowVersus(a, b, all)
+	UI.Show(function() return ns.Versus.Report(a, b, all) end, 1)
 end
 
 function UI.ShowAlerts()

@@ -137,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -2375,6 +2375,85 @@ do
 	SlashCmdList.ROTATIONBUILDER("aoe")
 	UnitExists, UnitCanAttack, UnitIsDead, UnitAffectingCombat, UnitIsUnit, GetCVar = unpack(old, 1, 6)
 	print("  enemy count ok")
+end
+
+do -- pulls are saved under the rotation profile the tracker follows
+	print("== profile tagging")
+	assert(ns.GroupName(nil, "rend-first") == "rend-first", "old pulls: label alone")
+	assert(ns.GroupName("Seals", "default") == "Seals", "no tag: profile alone")
+	assert(ns.GroupName("Seals", "new gear") == "Seals [new gear]", "tag added to the profile")
+	assert(ns.GroupName("Seals", "Seals") == "Seals", "head-to-head label = profile")
+	ns.AB.Stop(); ns.Profiles.SetAuto(false)
+	local name = ns.Profiles.Create("Tag Test", { 1464 })
+	ns.Profiles.SetActive(name)
+	pull("default", { 1464, 1464, 1464 }, 300)
+	local p = ns.db.pulls[#ns.db.pulls]
+	assert(p.profile == name and ns.PullGroup(p) == name, "pull saved under the active profile")
+	assert(ns.CurrentGroup() == name)
+	assert(ns.CountPulls(name, level) >= 1, "counted under the profile")
+	assert(table.concat(ns.CompareReport(level), "\n"):find(name, 1, true), "compare groups by profile")
+	pull("new gear", { 1464, 1464, 1464 }, 300)
+	assert(ns.PullGroup(ns.db.pulls[#ns.db.pulls]) == name .. " [new gear]", "tag kept as extra")
+	SlashCmdList.ROTATIONBUILDER("label default")
+	print("  profile tagging ok")
+end
+
+do -- Compare two: Ret vs Prot side by side
+	print("== compare two")
+	names[635] = "Holy Light"
+	local T = Enum.DamageMeterType
+	T.HealingDone, T.Absorbs, T.Deaths = 2, 4, 9
+	local oldSession, healAmt = C_DamageMeter.GetCombatSessionFromID, 0
+	C_DamageMeter.GetCombatSessionFromID = function(_, t)
+		local amt = ({ [0] = dmg, [7] = 10, [2] = healAmt, [4] = 20, [9] = 0 })[t] or 10
+		return { combatSources = { { isLocalPlayer = true, sourceGUID = "P1", totalAmount = amt } } }
+	end
+	C_DamageMeter.GetCombatSessionSourceFromID = function(_, t)
+		if t == 0 then return { combatSpells = { { spellID = 1464, totalAmount = dmg } } } end
+		if t == 2 then return { combatSpells = { { spellID = 635, totalAmount = healAmt } } } end
+	end
+	C_Spell.GetSpellPowerCost = function(id) return { { type = 0, cost = ({ [1464] = 10, [635] = 35 })[id] or 0 } } end
+	local ret, prot = ns.Profiles.Create("Ret Test", { 1464 }), ns.Profiles.Create("Prot Test", { 1464 })
+	local function vpull(profile, total, heal, rest)
+		ns.Profiles.SetActive(profile)
+		now = now + rest
+		power, mockHealth = 100, 1000
+		fire("UNIT_POWER_UPDATE", "player"); fire("UNIT_HEALTH", "player")
+		fire("PLAYER_REGEN_DISABLED")
+		local t0 = now
+		for i, id in ipairs({ 1464, 1464, 1464, 635 }) do now = t0 + i * 1.6; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", id) end
+		now = t0 + 8
+		power, mockHealth = 70, 800
+		sid = sid + 1; dmg = total; healAmt = heal
+		fire("PLAYER_REGEN_ENABLED")
+		runTimers()
+	end
+	for i = 1, 6 do
+		vpull(ret, 300 + i, 40, 30)  -- (rest before a pull counts for the fight before it)
+		vpull(prot, 200 + i, 60, 10)
+	end
+	vpull(ret, 300, 40, 30) -- (gives the last Prot fight its rest)
+	local p = ns.db.pulls[#ns.db.pulls - 1]
+	assert(p.profile == prot and p.gapAfter == 30, "rest recorded on the fight before: " .. tostring(p.gapAfter))
+	assert(p.healDone == 60 and p.absorbs == 20 and p.deaths == 0, "healing, absorbs, deaths read")
+	assert(p.healthLost == 200 and p.healthMax == 1000 and p.manaUsed == 30 and p.manaMax == 100, "health and mana")
+	assert(p.healBySpell and p.healBySpell[635] == 60, "healing by spell")
+	assert(ns.ManaCost(1464) == 10 and ns.db.spellCost[635] == 35, "mana costs learned")
+	local text = clean(table.concat(ns.Versus.Report("ret test", "PROT TEST"), "\n"))
+	for l in text:gmatch("[^\n]+") do print(l) end
+	assert(text:find("Kills per 10 min", 1, true) and text:find("Ret Test", 1, true) and text:find("Prot Test", 1, true))
+	assert(text:find("Most damage per mana: Slam", 1, true), "best damage spell per mana")
+	assert(text:find("Most healing per mana: Holy Light", 1, true), "best heal per mana")
+	assert(text:find("Fights per full mana bar", 1, true))
+	-- no names: the two most fought; by weapon; slash command; nothing to compare
+	assert(table.concat(ns.Versus.Report(), "\n"):find("Ret Test", 1, true), "default pair")
+	assert(table.concat(ns.Versus.Report("shield", "twohand"), "\n"):find("Compare two", 1, true), "by weapon runs")
+	assert(table.concat(ns.Versus.Report("nope", "Ret Test"), "\n"):find("No fights for nope", 1, true))
+	SlashCmdList.ROTATIONBUILDER("vs Ret Test vs Prot Test all")
+	SlashCmdList.ROTATIONBUILDER("vs")
+	C_DamageMeter.GetCombatSessionFromID, C_DamageMeter.GetCombatSessionSourceFromID = oldSession, nil
+	C_Spell.GetSpellPowerCost, T.HealingDone, T.Absorbs, T.Deaths = nil, nil, nil, nil
+	print("  compare two ok")
 end
 
 print("ALL CHECKS PASSED")

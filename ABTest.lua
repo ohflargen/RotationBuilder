@@ -209,6 +209,8 @@ local function Lines(lines, what, unit, c, nameA, nameB, higherBetter)
 	end
 end
 
+AB.Lines = Lines -- (also used by Compare two, Versus.lua)
+
 function AB.Report()
 	local t = LastTest()
 	local lines = {}

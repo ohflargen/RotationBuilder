@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.15.0"
+ns.VERSION = "0.24.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -310,7 +310,7 @@ local HELP = {
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
-	"|cffffff00/rb label <name>|r - tag new pulls with a rotation name (e.g. 'rend-first')",
+	"|cffffff00/rb label <tag>|r - extra tag for new pulls (they're already saved under your rotation profile; 'default' = no tag)",
 	"|cffffff00/rb heal|r - priest heal advisor: hover someone (e.g. in VuhDo) and the cheapest heal that covers what they're missing appears by your cursor. /rb heal opens its window (your heals per mana, suggested VuhDo clicks). /rb heal on|off, /rb heal emergency <percent>, /rb heal test (show the icons, and the health % the game sees)",
 	"|cffffff00/rb heal panel|r - the old click-to-heal party panel. /rb heal panel lock|test, /rb heal panel renew|heal|flash|shield <percent>",
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
@@ -318,6 +318,7 @@ local HELP = {
 	"|cffffff00/rb survival [on|off|<20-95>|test]|r - green-ringed icon beside the tracker when your health is low: what to press to stay alive (paladins for now). The number is the health % where it starts",
 	"|cffffff00/rb aoe [on|off|<2-5>]|r - single target or a pack: area spells (Consecration) only come up with 2 or more enemies on you (needs enemy nameplates on, V). /rb aoe opens what it sees",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
+	"|cffffff00/rb vs [<A> vs <B>] [all]|r - compare two rotations side by side: kills per 10 min with rest, mana, damage taken, healing, best spell per mana. No names = the two you've fought most with. /rb vs shield vs twohand compares by weapon",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",
 	"|cffffff00/rb last|r - detailed report of your last pull",
 	"|cffffff00/rb status|r - which data sources this client allows",
@@ -447,6 +448,16 @@ local function HandleSlash(msg)
 		local arg = rest:lower()
 		local level = (arg == "all") and "all" or tonumber(arg) or UnitLevel("player")
 		ns.UI.ShowCompare(level)
+	elseif cmd == "vs" or cmd == "versus" then
+		local all = false
+		local r = rest:gsub("%s+[aA][lL][lL]$", function() all = true; return "" end)
+		if r:lower() == "all" then all, r = true, "" end
+		local a, b = r:match("^(.-)%s+[vV][sS]%.?%s+(.+)$")
+		if r ~= "" and not a then
+			ns.Print("Use: /rb vs, /rb vs <A> vs <B> [all], /rb vs shield vs twohand")
+			return
+		end
+		ns.UI.ShowVersus(a, b, all)
 	elseif cmd == "ab" or cmd == "test" then
 		local a, b = rest:match("^(.-)%s+[vV][sS]%.?%s+(.+)$")
 		if rest:lower() == "stop" then
@@ -578,7 +589,7 @@ function ns.SetLabel(label)
 	label = strtrim(label or "")
 	if label == "" then return end
 	ns.db.settings.label = label
-	ns.Print("New pulls will be tagged as |cff00ff00" .. label .. "|r")
+	ns.Print("New pulls will be saved as |cff00ff00" .. ns.CurrentGroup() .. "|r")
 	if ns.UI.RefreshLabel then ns.UI.RefreshLabel() end
 end
 

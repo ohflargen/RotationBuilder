@@ -65,6 +65,7 @@ end
 function P.SetAuto(on)
 	ns.db.autoProfile[ns.CharKey()] = on and true or nil
 	if ns.Tracker then ns.Tracker.Refresh() end
+	if ns.UI and ns.UI.RefreshLabel then ns.UI.RefreshLabel() end
 end
 
 -- The profile with the highest minLevel that is <= level, skipping profiles
@@ -148,6 +149,7 @@ end
 function P.SetActive(name)
 	ns.db.active[ns.CharKey()] = (name and Store()[name]) and name or nil
 	if ns.Tracker then ns.Tracker.Refresh() end
+	if ns.UI and ns.UI.RefreshLabel then ns.UI.RefreshLabel() end -- (pulls are saved under it)
 end
 
 ---------------------------------------------------------------------------
