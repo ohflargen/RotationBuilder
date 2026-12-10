@@ -302,7 +302,7 @@ local HELP = {
 	"|cffffff00/rb potions|r - toggle the low health / mana potion reminder",
 	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
 	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
-	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (warlocks: Icy Veins Affliction leveling build). /rb talents debug: what the game reports",
+	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (Icy Veins leveling builds). |cffffff00/rb talents path [build]|r: the whole build level by level, 10 to 60; follows whichever Icy Veins build your points fit (leveling, dungeon, raid...), or name one (/rb talents path holy healer). /rb talents debug: what the game reports",
 	"|cffffff00/rb look [classic|minimal|conveyor|compact]|r - how the tracker looks (the mode stays). Conveyor: the spell to press in the middle, the next ones on the right, your last casts on the left",
 	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
@@ -413,7 +413,11 @@ local function HandleSlash(msg)
 			or "|cffffd100dynamic|r (priority that reacts to procs and cooldowns: transparent, keybinds)")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "talents" then
-		if rest:lower() == "debug" then ns.Talents.Debug() else ns.Talents.Toggle() end
+		local sub, arg = rest:match("^(%S*)%s*(.-)%s*$")
+		sub = (sub or ""):lower()
+		if sub == "debug" then ns.Talents.Debug()
+		elseif sub == "path" or sub == "plan" then ns.Talents.ShowPath(arg)
+		else ns.Talents.Toggle() end
 	elseif cmd == "queue" then
 		local n = tonumber(rest)
 		if n and n >= 0 and n <= 5 then ns.db.hud.queue = math.floor(n); ns.Tracker.Refresh() end

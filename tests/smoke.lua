@@ -1430,6 +1430,35 @@ do
 	set("Improved Bane of Agony", 2); set("Pandemic", 1)
 	n = TL.Next()
 	assert(n.name == "Pandemic" and n.rank == 2 and n.level == 23, "Pandemic 2/3 at level 23, got " .. n.name .. " " .. n.level)
+	-- the whole path: every build spends one point a level, 10 to 60
+	for class, plans in pairs(ns.TalentPlans) do
+		for _, plan in ipairs(plans) do
+			local rows = TL.PathRows(plan)
+			assert(#rows == 51 and rows[1].level == 10 and rows[51].level == 60, class .. " " .. plan.label .. ": 51 points, 10-60")
+		end
+	end
+	local function has(lines, pat)
+		for _, l in ipairs(lines) do if l:find(pat) then return l end end
+	end
+	local path = TL.PathReport()
+	assert(has(path, "Talent path: Affliction"), "path: header names the build")
+	assert(has(path, "40c040Lv 10%-13 +Suppression"), "path: taken ranks grouped and green")
+	assert(has(path, "40c040Lv 22 +Pandemic.*rank 1"), "path: Pandemic rank 1 taken")
+	assert(has(path, "^>> .*Lv 23%-24 +Pandemic.*ranks 2%-3"), "path: next is marked, got " .. tostring(has(path, ">>")))
+	assert(#(function() local c = {} for _, l in ipairs(path) do if l:find("^>> ") then c[#c + 1] = l end end return c end)() == 1, "one next")
+	assert(has(path, "One%-point talents") and has(path, "Siphon Life"), "path: one-point talents listed")
+	assert(has(path, "Other builds") and has(path, "^    Destruction.*leveling") and has(path, "^    Wrack Build.*Affliction"), "path: other builds offered")
+	assert(not has(path, "outside this build") and not has(path, "RotationBuilder's"), "on plan, Icy Veins order")
+	assert(has(TL.PathReport("wrack"), "Icy Veins Wrack Build %(Affliction%), picked by name") , "a finished build by name")
+	assert(has(TL.PathReport("wrack"), "this order is RotationBuilder's"), "finished builds say whose order it is")
+	set("Conflagrate", 1)
+	assert(has(TL.PathReport(), "Your points outside this build:.*Conflagrate 1"), "off-plan points listed")
+	set("Conflagrate", 0)
+	assert(TL.PlanByName("destro").label == "Destruction" and TL.PlanByName("Demonology").label == "Demonology", "plan by name")
+	assert(has(TL.PathReport("destro"), "Destruction leveling build, picked by name"), "path for another build")
+	assert(has(TL.PathReport("nope"), "No nope build"), "unknown build")
+	SlashCmdList.ROTATIONBUILDER("talents path destro")
+	assert(ns.db.settings.talentReminder ~= false, "/rb talents path doesn't turn the reminder off")
 	set("Pandemic", 3); set("Nightfall", 2); set("Malevolence", 3); set("Siphon Life", 1)
 	n = TL.Next(); assert(n.name == "Demonic Embrace" and n.level == 31, "Demonology detour at 31")
 	set("Demonic Embrace", 5); set("Demonic Aegis", 2); set("Fel Vitality", 3); set("Demonic Sacrifice", 1)
@@ -1467,6 +1496,36 @@ do
 	GetTalentInfo = nil
 	assert(TL.Next() == nil and TL.NoteText() == nil, "no talent API: silent")
 	GetNumTalentTabs, GetNumTalents, UnitCharacterPoints, TalentFrame = nil, nil, nil, nil
+	-- a dungeon healer priest: the points fit Icy Veins' Full Throttle Group Healer
+	UnitClass = function() return "Priest", "PRIEST" end
+	tabs = {
+		{ "Twin Disciplines", "Wand Specialization", "Mental Strength", "Silent Resolve", "Inner Focus", "Meditation" },
+		{ "Improved Renew", "Holy Specialization", "Divine Fury", "Twilight Focus", "Holy Nova", "Inspiration",
+			"Improved Healing", "Searing Light", "Litany of Light", "Spirit of Redemption", "Spiritual Guidance",
+			"Spiritual Healing", "Prayer of Mending" },
+		{ "Spirit Tap" },
+	}
+	ranks = {}
+	GetNumTalentTabs = function() return #tabs end
+	GetNumTalents = function(t) return #tabs[t] end
+	GetTalentInfo = function(t, i) local n = tabs[t][i]; return n, "icon", 1, 1, ranks[n] or 0, 5 end
+	UnitCharacterPoints = function() return 0 end
+	set("Divine Fury", 5); set("Holy Specialization", 3); set("Twin Disciplines", 5); set("Improved Renew", 3)
+	n = TL.Next()
+	assert(n and not n.offPlan and n.plan == "Full Throttle Group Healer" and n.name == "Holy Specialization" and n.rank == 4,
+		"healer points pick the healer build, got " .. tostring(n and n.plan) .. " " .. tostring(n and n.name))
+	assert(n.source == "Icy Veins Full Throttle Group Healer build (Holy)", n.source)
+	path = TL.PathReport()
+	assert(has(path, "Full Throttle Group Healer build %(Holy%), fits your points"), "healer path header")
+	assert(has(path, "^>> .*Holy Specialization.*ranks 4%-5"), "healer next")
+	assert(TL.PlanByName("holy").label == "Holy" and TL.PlanByName("holy healer").label == "Full Throttle Group Healer"
+		and TL.PlanByName("healer").label == "Full Throttle Group Healer" and TL.PlanByName("mitigation").label == "The Mitigation Machine",
+		"builds by a few words")
+	assert(TL.PlanByName("dungeon") == nil, "no such priest build")
+	-- nothing spent: the leveling build of your spec, not a finished one
+	ranks = {}
+	assert(TL.Next().plan ~= "Full Throttle Group Healer" and TL.Plan({}).leveling, "fresh character: leveling build")
+	GetNumTalentTabs, GetNumTalents, GetTalentInfo, UnitCharacterPoints = nil, nil, nil, nil
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  talent reminder ok")
 end
