@@ -137,7 +137,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "TalentOverlay.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -1573,6 +1573,40 @@ do
 	PlayerSpellsFrame = CreateFrame("Frame"); PlayerSpellsFrame:Show()
 	unspentQ = 0
 	assert(TL.NoteText():find("Next talent %(level 10%)"), tostring(TL.NoteText()))
+	-- the overlay on the talent window: one button says its node, one only shows the icon
+	local TO = ns.TalentOverlay
+	local bSup = CreateFrame("Button"); bSup.nodeID = 101
+	local bCor = CreateFrame("Button"); bCor.Icon = { GetTexture = function() return 9002 end }
+	local bImp = CreateFrame("Button"); bImp.nodeID = 103
+	local holder = CreateFrame("Frame")
+	holder.GetChildren = function() return bSup, bCor, bImp end
+	PlayerSpellsFrame.GetChildren = function() return holder end
+	TO.Refresh()
+	local shown = TO.Shown()
+	assert(TO.last.how.node == 2 and TO.last.how.icon == 1, "found by node and by icon")
+	assert(shown.Suppression and shown.Suppression.text == "10-13" and shown.Suppression.glow, "next pick: levels and glow")
+	assert(shown["Improved Corruption"] and shown["Improved Corruption"].text == "16-18" and not shown["Improved Corruption"].glow,
+		"partly taken: the levels still to come")
+	assert(not shown["Summon Imp Passive"], "not in the build, not taken: no label")
+	local probe = TO.ProbeReport()
+	local function find(lines, pat) for _, l in ipairs(lines) do if l:find(pat) then return true end end end
+	assert(find(probe, "Talent icons found: 3 %(2 by talent node, 1 by icon art%)"), "probe counts")
+	-- a point the build doesn't take is marked off
+	nodes[103][2] = 1
+	TO.Refresh()
+	assert(TO.Shown()["Summon Imp Passive"].text == "off", "off-build point")
+	nodes[103][2] = 0
+	-- window closed or reminder off: nothing drawn
+	ns.db.settings.talentReminder = false
+	TO.Refresh(); assert(next(TO.Shown()) == nil, "reminder off: no overlay")
+	assert(find(TO.ProbeReport(), "reminder is off"), "probe says why")
+	ns.db.settings.talentReminder = nil
+	PlayerSpellsFrame:Hide(); TO.Refresh(); assert(next(TO.Shown()) == nil, "window closed: no overlay")
+	assert(find(TO.ProbeReport(), "isn't open"), "probe: open the window")
+	PlayerSpellsFrame:Show()
+	-- nothing recognisable: the probe describes the buttons
+	holder.GetChildren = function() return CreateFrame("Button") end
+	assert(find(TO.ProbeReport(), "No talent icons recognised"), "probe with no matches")
 	TL.Debug() -- doesn't error
 	PlayerSpellsFrame:Hide()
 	assert(TL.NoteText() == nil, "no point, window closed: hidden")

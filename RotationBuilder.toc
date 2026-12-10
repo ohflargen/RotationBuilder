@@ -2,7 +2,7 @@
 ## Title: RotationBuilder
 ## Notes: Records your pulls and compares rotations per level, then shows the winning spell sequence on screen as you play.
 ## Author: mkwal
-## Version: 0.25.0
+## Version: 0.26.0
 ## SavedVariables: RotationBuilderDB
 
 Core.lua
@@ -24,5 +24,6 @@ Survival.lua
 Supplies.lua
 TalentPlans.lua
 Talents.lua
+TalentOverlay.lua
 ProfilesUI.lua
 UI.lua

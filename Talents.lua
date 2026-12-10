@@ -86,7 +86,8 @@ local function ReadTraits()
 					local name = def and ((def.overrideName ~= "" and def.overrideName) or SpellNameOf(def.spellID or def.overriddenSpellID))
 					local rank = node.ranksPurchased or node.activeRank or node.currentRank
 					if type(name) == "string" and type(rank) == "number" then
-						tree[Norm(name)] = { name = name, rank = rank, maxRank = node.maxRanks, tab = treeID }
+						tree[Norm(name)] = { name = name, rank = rank, maxRank = node.maxRanks, tab = treeID,
+							nodeID = node.ID, spellID = def.spellID or def.overriddenSpellID }
 						any = true
 					end
 				end
@@ -413,6 +414,7 @@ local function TalentFrame()
 end
 
 local function Enabled() return ns.db and ns.db.settings.talentReminder ~= false end
+T.Find, T.TalentFrame, T.Enabled = Find, TalentFrame, Enabled
 
 local function Create()
 	if note then return end
@@ -463,6 +465,7 @@ end
 
 function T.Update()
 	if not ns.db then return end
+	if ns.TalentOverlay then ns.TalentOverlay.Refresh() end
 	Create()
 	local tf = TalentFrame()
 	local msg = (not T.inCombat or tf) and T.NoteText() or nil
@@ -523,7 +526,11 @@ local function HookTalentFrame()
 		local f = _G[name]
 		if type(f) == "table" and f.HookScript and not hooked[f] then
 			hooked[f] = true
-			f:HookScript("OnShow", T.Update)
+			f:HookScript("OnShow", function()
+				T.Update()
+				-- the window may lay its icons out just after it opens
+				if C_Timer and C_Timer.After then C_Timer.After(0.2, T.Update) end
+			end)
 			f:HookScript("OnHide", T.Update)
 		end
 	end
