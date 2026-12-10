@@ -2549,4 +2549,48 @@ do -- Compare two: Ret vs Prot side by side
 	print("  compare two ok")
 end
 
+print("== extra tag per character")
+do
+	local db = ns.db
+	local oldPulls, oldLabelBy, oldName = db.pulls, db.labelBy, UnitFullName
+	-- each character has its own tag; empty, "default" or "none" clears it
+	db.labelBy = {}
+	UnitFullName = function() return "Carb", "Realm" end
+	SlashCmdList.ROTATIONBUILDER("label Ret - Basic")
+	assert(ns.GetLabel() == "Ret - Basic", "set on the paladin")
+	UnitFullName = function() return "Scabs", "Realm" end
+	assert(ns.GetLabel() == "default", "the priest has no tag")
+	ns.SetLabel("new gear"); assert(ns.GetLabel() == "new gear", "priest tag")
+	ns.SetLabel(""); assert(ns.GetLabel() == "default" and db.labelBy["Scabs-Realm"] == nil, "empty clears it")
+	ns.SetLabel("None"); assert(ns.GetLabel() == "default", "'none' clears it")
+	UnitFullName = function() return "Carb", "Realm" end
+	assert(ns.GetLabel() == "Ret - Basic", "the paladin keeps theirs")
+
+	-- the old shared tag: the first character to use it keeps it, other
+	-- classes' fights with it lose it
+	db.labelBy = {}
+	db.settings.label = "Ret - Basic"
+	db.pulls = {
+		{ char = "Carb-Realm", class = "PALADIN", label = "Ret - Basic", time = 100 },
+		{ char = "Carb-Realm", class = "PALADIN", label = "default", time = 50 },
+		{ char = "Scabs-Realm", class = "PRIEST", label = "Ret - Basic", time = 200 },
+		{ char = "Scabs-Realm", class = "PRIEST", label = "Ret - Basic", time = 210 },
+		{ char = "Scabs-Realm", class = "PRIEST", label = "old test", time = 20 },
+	}
+	ns.MigrateLabel(db)
+	assert(db.settings.label == nil, "shared setting removed")
+	assert(db.labelBy["Carb-Realm"] == "Ret - Basic" and db.labelBy["Scabs-Realm"] == nil, "tag goes to the paladin only")
+	assert(db.pulls[1].label == "Ret - Basic", "the paladin's fights keep it")
+	assert(db.pulls[3].label == "default" and db.pulls[4].label == "default", "the priest's fights lose it")
+	assert(db.pulls[5].label == "old test", "other tags untouched")
+	assert(ns.labelMigration.fixed == 2, "two fights fixed")
+	-- nothing to move: no-op
+	ns.labelMigration = nil
+	ns.MigrateLabel(db)
+	assert(ns.labelMigration == nil and db.labelBy["Carb-Realm"] == "Ret - Basic", "second run changes nothing")
+
+	db.pulls, db.labelBy, UnitFullName = oldPulls, oldLabelBy, oldName
+	print("  extra tag ok")
+end
+
 print("ALL CHECKS PASSED")

@@ -87,14 +87,14 @@ local function BuildTestPage(page)
 	end
 	labelBox:SetScript("OnEnterPressed", apply)
 	labelBox:SetScript("OnEscapePressed", function(self)
-		self:SetText(ns.db.settings.label)
+		self:SetText(ns.GetLabel() == "default" and "" or ns.GetLabel())
 		self:ClearFocus()
 	end)
 	local applyBtn = MakeButton(page, "Apply", 60, apply)
 	applyBtn:SetPoint("LEFT", labelBox, "RIGHT", 6, 0)
 	local example = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	example:SetPoint("LEFT", applyBtn, "RIGHT", 8, 0)
-	example:SetText("e.g. new gear; 'default' = none")
+	example:SetText("e.g. new gear; empty = none")
 
 	testHint = Text(page, "GameFontHighlightSmall", "", 0, -54, 652)
 
@@ -374,7 +374,7 @@ function UI.SelectTab(i)
 end
 
 function UI.RefreshLabel()
-	if labelBox then labelBox:SetText(ns.db.settings.label) end
+	if labelBox then labelBox:SetText(ns.GetLabel() == "default" and "" or ns.GetLabel()) end
 	UpdateTestHint()
 end
 

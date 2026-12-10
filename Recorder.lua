@@ -298,7 +298,7 @@ local function StartPull()
 		spec = ns.GetSpec(),
 		weapon = ns.WeaponKind(), -- shield / twohand / other
 		level = UnitLevel("player"),
-		label = ns.db.settings.label,
+		label = ns.GetLabel(),
 		profile = ns.Profiles.ActiveName(), -- the rotation the tracker was showing
 		time = time(),
 		power = powerToken,

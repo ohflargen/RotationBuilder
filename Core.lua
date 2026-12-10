@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.26.0"
+ns.VERSION = "0.27.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -10,7 +10,6 @@ ns.GCD = 1.5 -- used for the approximate downtime metric
 ns.MELEE_ID = 6603 -- "Auto Attack"
 
 local DEFAULT_SETTINGS = {
-	label = "default",   -- rotation label applied to new pulls
 	minDuration = 4,     -- pulls shorter than this (seconds) are discarded
 	maxPulls = 1000,     -- oldest pulls are dropped beyond this
 	announce = true,     -- print a one-line summary after each pull
@@ -258,6 +257,8 @@ local function InitDB()
 	db.active = db.active or {}
 	db.autoProfile = db.autoProfile or {}
 	db.specBy = db.specBy or {}
+	db.labelBy = db.labelBy or {} -- per character: the extra tag for new pulls
+	ns.MigrateLabel(db)
 	db.newSpells = db.newSpells or {}
 	db.hud = db.hud or {}
 	local hud = db.hud
@@ -310,7 +311,7 @@ local HELP = {
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
-	"|cffffff00/rb label <tag>|r - extra tag for new pulls (they're already saved under your rotation profile; 'default' = no tag)",
+	"|cffffff00/rb label <tag>|r - extra tag for this character's new pulls (they're already saved under your rotation profile; 'default' = no tag)",
 	"|cffffff00/rb heal|r - priest heal advisor: hover someone (e.g. in VuhDo) and the cheapest heal that covers what they're missing appears by your cursor. /rb heal opens its window (your heals per mana, suggested VuhDo clicks). /rb heal on|off, /rb heal emergency <percent>, /rb heal test (show the icons, and the health % the game sees)",
 	"|cffffff00/rb heal panel|r - the old click-to-heal party panel. /rb heal panel lock|test, /rb heal panel renew|heal|flash|shield <percent>",
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
@@ -445,7 +446,7 @@ local function HandleSlash(msg)
 		end
 	elseif cmd == "label" then
 		if rest == "" then
-			ns.Print("Current label:", ns.db.settings.label)
+			ns.Print("Current tag:", ns.GetLabel())
 		else
 			ns.SetLabel(rest)
 		end
@@ -590,10 +591,42 @@ local function HandleSlash(msg)
 	end
 end
 
+-- The extra tag for this character's new pulls ("default" = none).
+function ns.GetLabel()
+	return (ns.db and ns.db.labelBy and ns.db.labelBy[ns.CharKey()]) or "default"
+end
+
+-- Before v0.27 the tag was one setting shared by every character. It goes
+-- to the character that used it first (the one who set it); fights other
+-- classes saved with it lose it, since it was never meant for them.
+function ns.MigrateLabel(db)
+	local old = db.settings.label
+	db.settings.label = nil
+	if not old or old == "default" then return end
+	local owner, ownerClass, firstT
+	for _, p in ipairs(db.pulls or {}) do
+		if p.label == old and p.char and (not firstT or (p.time or 0) < firstT) then
+			owner, ownerClass, firstT = p.char, p.class, p.time or 0
+		end
+	end
+	owner = owner or ns.CharKey()
+	if db.labelBy[owner] == nil then db.labelBy[owner] = old end
+	local fixed = 0
+	for _, p in ipairs(db.pulls or {}) do
+		if p.label == old and p.char ~= owner and ownerClass and p.class ~= ownerClass then
+			p.label = "default"
+			fixed = fixed + 1
+		end
+	end
+	ns.labelMigration = { tag = old, owner = owner, fixed = fixed }
+end
+
+-- An empty tag (or "default", "none") means no tag.
 function ns.SetLabel(label)
 	label = strtrim(label or "")
-	if label == "" then return end
-	ns.db.settings.label = label
+	local low = label:lower()
+	if label == "" or low == "default" or low == "none" then label = "default" end
+	ns.db.labelBy[ns.CharKey()] = (label ~= "default") and label or nil
 	ns.Print("New pulls will be saved as |cff00ff00" .. ns.CurrentGroup() .. "|r")
 	if ns.UI.RefreshLabel then ns.UI.RefreshLabel() end
 end
@@ -608,6 +641,11 @@ boot:SetScript("OnEvent", function(self, event, name)
 	if name ~= ADDON then return end
 	self:UnregisterEvent("ADDON_LOADED")
 	InitDB()
+	local m = ns.labelMigration
+	if m then
+		ns.Print(string.format("The extra tag is now per character: |cff00ff00%s|r stays with %s%s.", m.tag,
+			(m.owner:gsub("%-.*", "")), m.fixed > 0 and string.format("; %d fight(s) other classes saved with it are untagged", m.fixed) or ""))
+	end
 	SLASH_ROTATIONBUILDER1 = "/rb"
 	SLASH_ROTATIONBUILDER2 = "/rotationbuilder"
 	SlashCmdList.ROTATIONBUILDER = HandleSlash

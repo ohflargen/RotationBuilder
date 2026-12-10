@@ -80,7 +80,7 @@ function ns.PullGroup(p) return ns.GroupName(p.profile, p.label) end
 
 -- The group the next pull will be saved under.
 function ns.CurrentGroup()
-	return ns.GroupName(ns.Profiles.ActiveName(), ns.db.settings.label)
+	return ns.GroupName(ns.Profiles.ActiveName(), ns.GetLabel())
 end
 
 ---------------------------------------------------------------------------
