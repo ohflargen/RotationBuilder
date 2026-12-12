@@ -459,8 +459,9 @@ local function Evaluate(st, ctx)
 		local inRange = SpellInRange(st.name)
 		if e.melee then
 			-- Traps etc. have no target range: use "are you in melee range".
+			-- Unknown counts as out: a hunter at range never sees Raptor Strike.
 			if inRange == nil then inRange = ctx.melee end
-			if inRange == false then return no("out of melee range") end
+			if inRange ~= true then return no("out of melee range") end
 		elseif inRange == false then
 			if ctx.melee then return no("too close") end
 			return no("out of range", 1)
@@ -562,7 +563,11 @@ function E.Update()
 		if ns.PlaySpec() ~= E.builtSpec or class ~= E.builtClass then E.Rebuild() end
 	end
 	local ctx = Context()
-	if ctx.target then ctx.melee = PlayerInMelee(list) end -- (not `and/or`: false must stay false)
+	if ctx.target then
+		ctx.melee = PlayerInMelee(list) -- (not `and/or`: false must stay false)
+		-- more ways to tell (by ID, the action button, Auto Shot in range)
+		if ctx.melee == nil and ns.Tracker and ns.Tracker.InMelee then ctx.melee = ns.Tracker.InMelee() end
+	end
 	E.ctx = ctx
 	local ready, waiting = {}, {}
 	for _, st in ipairs(list) do

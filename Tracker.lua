@@ -85,8 +85,13 @@ function Chain:Node(i)
 				GameTooltip:AddLine(string.format("Area spell, and fewer than %d enemies on you: skipped until more join (/rb aoe).",
 					ns.Enemies.Settings().min), 0.6, 0.8, 1, true)
 			elseif T.WrongRange and T.WrongRange(self.spellID) then
-				GameTooltip:AddLine(T.IsMeleeStep(self.spellID) and "Melee only, and you're at range: skipped until the target is close."
+				GameTooltip:AddLine(T.IsMeleeStep(self.spellID) and "Melee only: skipped until you're known to be in melee range."
 					or "The target is too close for this: skipped while you're in melee.", 0.6, 0.8, 1, true)
+			end
+			if T.IsMeleeStep and T.InMelee and UnitExists("target") then
+				local m, how = T.InMelee()
+				GameTooltip:AddLine(string.format("Melee range: %s (from %s)",
+					m == true and "yes" or m == false and "no" or "can't tell", how or "?"), 0.7, 0.7, 0.7, true)
 			end
 		end
 		if self.hint then GameTooltip:AddLine(self.hint, 0.6, 0.8, 1, true) end
@@ -927,30 +932,54 @@ local function IsMeleeStep(id)
 end
 Tracker.IsMeleeStep = IsMeleeStep
 
-local function SpellInRange(name)
-	return ns.Engine and ns.Engine.SpellInRange and ns.Engine.SpellInRange(name)
-end
-
--- true / false, or nil when the game can't tell (no target, hidden).
-local function InMelee()
-	if not UnitExists("target") then return nil end
-	for i = 1, 3 do -- the melee strikes that have a target range
-		local r = SpellInRange(ns.SpellName(MELEE_STEPS[i]))
-		if r ~= nil then return r end
+-- Range for a step: true / false, or nil when the game can't say. Asks by the
+-- rank you know (ID), then by name, then the action button holding it (the
+-- range the button's red tint comes from).
+local function StepRange(id)
+	local fn = (C_Spell and C_Spell.IsSpellInRange) or IsSpellInRange
+	local name = ns.SpellName(id)
+	if fn then
+		local known = ns.KnownRank and ns.KnownRank(id) or id
+		for _, q in ipairs({ known, name }) do
+			local ok, r = pcall(fn, q, "target")
+			if ok and ns.Readable(r) and r ~= nil then return r == true or r == 1, "spell" end
+		end
 	end
-	if CheckInteractDistance then
-		local ok, r = pcall(CheckInteractDistance, "target", 3)
-		if ok and ns.Readable(r) then return r and true or false end
+	if Tracker.ActionRange then
+		local r = Tracker.ActionRange(id)
+		if r ~= nil then return r, "action bar" end
 	end
 	return nil
 end
+Tracker.StepRange = StepRange
+
+-- Are you in melee range of the target? true / false, or nil when the game
+-- can't tell. Also says how it knows (shown in the step tooltips).
+local function InMelee()
+	if not UnitExists("target") then return nil, "no target" end
+	for i = 1, 3 do -- the melee strikes that have a target range
+		local r, how = StepRange(MELEE_STEPS[i])
+		if r ~= nil then return r, ns.SpellName(MELEE_STEPS[i]) .. " (" .. how .. ")" end
+	end
+	-- Auto Shot in range means you're past its minimum range: not melee.
+	if StepRange(75) == true then return false, "Auto Shot in range" end
+	if CheckInteractDistance then
+		local ok, r = pcall(CheckInteractDistance, "target", 3)
+		if ok and ns.Readable(r) and r ~= nil then return r and true or false, "interact distance" end
+	end
+	return nil, "the game didn't say"
+end
 Tracker.InMelee = InMelee
 
+-- Melee steps only once you're known to be in melee range (a hunter at range
+-- never sees Raptor Strike, even when the game hides the distance). A shot is
+-- skipped only when you're in melee and the game says the target is too
+-- close for it; too far keeps it (walk in).
 local function WrongRange(id)
 	if not id or ns.IsItem(id) or not UnitExists("target") then return false end
-	if IsMeleeStep(id) then return InMelee() == false end
+	if IsMeleeStep(id) then return InMelee() ~= true end
 	if InMelee() ~= true then return false end
-	return SpellInRange(ns.SpellName(id)) == false -- too close for this one
+	return StepRange(id) == false
 end
 Tracker.WrongRange = WrongRange
 
@@ -1252,8 +1281,9 @@ function Tracker.RangeCheck()
 		lastMelee = nil
 		return
 	end
-	local m = InMelee()
-	if m == nil or m == lastMelee then return end
+	if not UnitExists("target") then lastMelee = nil; return end
+	local m = InMelee() == true -- (can't tell = not melee, like WrongRange)
+	if m == lastMelee then return end
 	local first = lastMelee == nil
 	lastMelee = m
 	if first and not Tracker.untouched then return end -- (just started watching)
@@ -1492,6 +1522,26 @@ local function ButtonSpell(b)
 		local ok2, sid = pcall(GetMacroSpell, id)
 		if ok2 and ns.Readable(sid) then return sid end
 	end
+end
+
+-- Range from the action button holding this spell: true / false, or nil
+-- (not on a bar, or the game can't say).
+function Tracker.ActionRange(id)
+	if not IsActionInRange or not GetActionInfo then return nil end
+	if not buttons or #buttons == 0 then CollectButtons() end
+	for _, b in ipairs(buttons) do
+		local sid = ButtonSpell(b)
+		if sid and ns.SameSpell(id, sid) then
+			local slot = b._state_action or b.action
+			if not slot and b.GetAttribute then
+				local ok, a = pcall(b.GetAttribute, b, "action")
+				if ok then slot = a end
+			end
+			local ok, r = pcall(IsActionInRange, slot)
+			if ok and ns.Readable(r) and r ~= nil then return r == true or r == 1 end
+		end
+	end
+	return nil
 end
 
 local function GetGlow(b)

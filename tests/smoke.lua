@@ -1255,7 +1255,11 @@ do
 	do
 		local T = ns.Tracker
 		assert(T.IsMeleeStep(2973) and T.IsMeleeStep(14266) and T.IsMeleeStep(13795) and not T.IsMeleeStep(75))
-		assert(T.InMelee() == nil and not T.WrongRange(2973) and not T.WrongRange(3044), "unknown range: nothing skipped")
+		assert(T.InMelee() == nil and T.WrongRange(2973) and not T.WrongRange(3044), "can't tell: shots in, no melee steps")
+		-- only Auto Shot answers (in range): you're past melee, at range
+		range = { ["Auto Shot"] = true }
+		assert(T.InMelee() == false and T.WrongRange(2973), "Auto Shot in range: not melee")
+		range = {}
 		at(true, false) -- shooting range
 		assert(T.InMelee() == false and T.WrongRange(2973) and T.WrongRange(13795), "at range: melee steps skipped")
 		assert(not T.WrongRange(3044) and not T.WrongRange(75), "at range: shots in")
