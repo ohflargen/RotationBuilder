@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 
 -- Single target or a pack? Counts the enemies attacking you, so area spells
--- (Consecration) only come up in the rotation when there's more than one to
+-- (Consecration, Multi-Shot) only come up in the rotation when there's more than one to
 -- hit. Against a lone mob they're skipped, like Exorcism against a beast.
 --
 -- How it sees this on a client that hides so much in combat: every visible
@@ -31,6 +31,8 @@ E.Settings = Settings
 E.AOE = {
 	[26573] = "Consecration", -- (its rank 1 ID on this client)
 	[20924] = "Consecration", -- (the ID the priority lists use)
+	[2643] = "Multi-Shot", -- Icy Veins: cleave and AoE only, never single target
+	[25294] = "Multi-Shot", -- (the ID the priority lists use)
 }
 
 local function R(v) return v ~= nil and ns.Readable(v) end

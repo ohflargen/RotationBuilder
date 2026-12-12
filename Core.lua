@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.27.0"
+ns.VERSION = "0.27.1"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -317,7 +317,7 @@ local HELP = {
 	"|cffffff00/rb alerts|r - big TAUNT! / SHIELD BASH! (stop a cast) / DISPEL! warnings (on by default, no setup). /rb alerts opens the Alerts tab: each kind on/off, size, opacity, time, position, sound",
 	"|cffffff00/rb supplies [on|off|instance]|r - icons above the tracker when you're out of (or low on) food, drink, healing or mana potions; 'instance' also checks for an elixir before you leave town",
 	"|cffffff00/rb survival [on|off|<20-95>|test]|r - green-ringed icon beside the tracker when your health is low: what to press to stay alive (paladins for now). The number is the health % where it starts",
-	"|cffffff00/rb aoe [on|off|<2-5>]|r - single target or a pack: area spells (Consecration) only come up with 2 or more enemies on you (needs enemy nameplates on, V). /rb aoe opens what it sees",
+	"|cffffff00/rb aoe [on|off|<2-5>]|r - single target or a pack: area spells (Consecration, Multi-Shot) only come up with 2 or more enemies on you (needs enemy nameplates on, V). /rb aoe opens what it sees",
 	"|cffffff00/rb compare [level|all]|r - compare rotations (default: your current level)",
 	"|cffffff00/rb vs [<A> vs <B>] [all]|r - compare two rotations side by side: kills per 10 min with rest, mana, damage taken, healing, best spell per mana. No names = the two you've fought most with. /rb vs shield vs twohand compares by weapon",
 	"|cffffff00/rb ab <A> vs <B>|r - head-to-head test: alternate two rotations pull by pull and prove which is better. |cffffff00/rb ab|r results, |cffffff00/rb ab stop|r to end",

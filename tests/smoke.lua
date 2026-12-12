@@ -62,7 +62,7 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance",
 	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life",
 	[25296] = "Aspect of the Hawk", [14325] = "Hunter's Mark", [25295] = "Serpent Sting", [14287] = "Arcane Shot",
-	[25294] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap",
+	[25294] = "Multi-Shot", [2643] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap",
 	[75] = "Auto Shot",
 	-- paladin (seals / blessings / Exorcism are looked up early by the tracker)
 	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
@@ -618,10 +618,10 @@ known = {} -- nothing to find by name either
 mockSpec = "No spec"
 level = 20
 print("hunter 20, no Aimed Shot / Rapid Fire:", ns.Profiles.ActiveName())
-assert(ns.Profiles.ActiveName() == "Multi-Shot", "optional steps don't block auto-switch")
+assert(ns.Profiles.ActiveName() == "Sting & Arcane", "optional steps don't block auto-switch")
 mockSpec = "Beast Mastery"
 level = 26
-assert(ns.Profiles.ActiveName() == "Multi-Shot", "BM without the Summon Hawk talent: stays on Multi-Shot")
+assert(ns.Profiles.ActiveName() == "Sting & Arcane", "BM without the Summon Hawk talent: stays on Sting & Arcane")
 hunterKnows[1293241] = true
 print("hunter 26 BM with Summon Hawk:", ns.Profiles.ActiveName())
 assert(ns.Profiles.ActiveName() == "BM: Summon Hawk")
@@ -629,6 +629,8 @@ level = 40
 hunterKnows[19577], hunterKnows[19574] = true, true
 assert(ns.Profiles.ActiveName() == "BM: Bestial Wrath")
 assert(#ns.Profiles.MissingSpells(ns.Profiles.Get("BM: Bestial Wrath")) == 0)
+-- Icy Veins: Multi-Shot is for cleave/AoE, so it's an area spell (2+ enemies)
+assert(ns.Enemies.IsAoe(2643) and ns.Enemies.IsAoe(25294), "Multi-Shot is an area spell")
 IsPlayerSpell = nil
 ns.knownByName = nil
 mockSpec = "Arms"

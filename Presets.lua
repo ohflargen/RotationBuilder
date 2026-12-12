@@ -311,6 +311,11 @@ local AUTO_SHOT, RAPTOR_STRIKE, SERPENT_STING, ARCANE_SHOT = 75, 2973, 1978, 304
 local HUNTERS_MARK, ASPECT_HAWK, MULTI_SHOT, AIMED_SHOT = 1130, 13165, 2643, 19434
 local RAPID_FIRE, SUMMON_HAWK, INTIMIDATION, BESTIAL_WRATH = 3045, 1293241, 19577, 19574
 
+-- Icy Veins uses Multi-Shot for cleave and AoE only: it's an area spell
+-- (Enemies.lua), skipped with fewer than 2 enemies on you.
+local AOE_NOTE = " Multi-Shot only comes up with 2 or more enemies on you."
+-- One sting per hunter on a target: Scorpid Sting would replace Serpent Sting.
+local STING_NOTE = " Scorpid Sting isn't a step: it replaces your Serpent Sting (one sting per target), so only swap to it on a tough melee mob that's hurting you or your pet."
 local PET_NOTE = " Send your pet in first and give it a couple of seconds to grab threat before you open up."
 
 P.HUNTER = {
@@ -335,28 +340,28 @@ P.HUNTER = {
 		notes = "Aspect of the Hawk (skipped while it's on), Hunter's Mark, then Sting, Arcane Shot and Auto Shot." .. PET_NOTE .. " Mend Pet when it gets low.",
 	},
 	{
-		name = "Multi-Shot", minLevel = 18,
+		name = "Sting & Arcane", minLevel = 18, oldNames = { "Multi-Shot" },
 		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
 		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Multi-Shot is strong single-target damage while levelling. Rapid Fire and Aimed Shot join in once you learn them." .. PET_NOTE,
+		notes = "Keep Serpent Sting up and fire Arcane Shot when it's ready, Auto Shot between. Rapid Fire and Aimed Shot join in once you learn them." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Summon Hawk", minLevel = 25, spec = "Beast Mastery",
 		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
 		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. PET_NOTE,
+		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Intimidation", minLevel = 36, spec = "Beast Mastery",
 		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
 		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Intimidation (talent) stuns the target and gives your pet a big chunk of threat: use it right after your pet engages. Summon Hawk on cooldown, keep 2 hawks." .. PET_NOTE,
+		notes = "Intimidation (talent) stuns the target and gives your pet a big chunk of threat: use it right after your pet engages. Summon Hawk on cooldown, keep 2 hawks." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Bestial Wrath", minLevel = 40, spec = "Beast Mastery",
 		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, BESTIAL_WRATH, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
 		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Bestial Wrath (talent) with Rapid Fire on tougher mobs and elites; both are skipped while recharging. Summon Hawk on cooldown, keep 2 hawks." .. PET_NOTE,
+		notes = "Bestial Wrath (talent) with Rapid Fire on tougher mobs and elites; both are skipped while recharging. Summon Hawk on cooldown, keep 2 hawks." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 }
 
