@@ -1259,6 +1259,9 @@ do
 		-- only Auto Shot answers (in range): you're past melee, at range
 		range = { ["Auto Shot"] = true }
 		assert(T.InMelee() == false and T.WrongRange(2973), "Auto Shot in range: not melee")
+		-- Raptor Strike says "in range" at any distance (next swing): ignored
+		range = { ["Raptor Strike"] = true }
+		assert(T.InMelee() == nil and T.WrongRange(2973), "Raptor Strike's own range isn't trusted")
 		range = {}
 		at(true, false) -- shooting range
 		assert(T.InMelee() == false and T.WrongRange(2973) and T.WrongRange(13795), "at range: melee steps skipped")

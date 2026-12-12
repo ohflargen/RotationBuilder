@@ -95,24 +95,6 @@ local function SpellInRange(name)
 end
 E.SpellInRange = SpellInRange
 
--- Are you in melee range of the target? Asks the game about a melee spell
--- you know (any entry marked `melee`), then the ~10 yd interact distance.
--- nil when it can't tell.
-local function PlayerInMelee(states)
-	if not UnitExists("target") then return nil end
-	for _, st in ipairs(states) do
-		if st.entry.melee and st.id > 0 then
-			local r = SpellInRange(st.name)
-			if r ~= nil then return r end
-		end
-	end
-	if CheckInteractDistance then
-		local ok, r = pcall(CheckInteractDistance, "target", 3)
-		if ok and R(r) then return r and true or false end
-	end
-	return nil
-end
-
 ---------------------------------------------------------------------------
 -- Auras (with timer fallback)
 ---------------------------------------------------------------------------
@@ -459,9 +441,10 @@ local function Evaluate(st, ctx)
 		local inRange = SpellInRange(st.name)
 		if e.melee then
 			-- Traps etc. have no target range: use "are you in melee range".
-			-- Unknown counts as out: a hunter at range never sees Raptor Strike.
-			if inRange == nil then inRange = ctx.melee end
-			if inRange ~= true then return no("out of melee range") end
+			-- "Are you in melee range", not the spell's own answer: Raptor
+			-- Strike waits for your next swing, so the game takes it at any
+			-- distance. Unknown counts as out: a hunter at range never sees it.
+			if ctx.melee ~= true then return no("out of melee range") end
 		elseif inRange == false then
 			if ctx.melee then return no("too close") end
 			return no("out of range", 1)
@@ -564,9 +547,9 @@ function E.Update()
 	end
 	local ctx = Context()
 	if ctx.target then
-		ctx.melee = PlayerInMelee(list) -- (not `and/or`: false must stay false)
-		-- more ways to tell (by ID, the action button, Auto Shot in range)
-		if ctx.melee == nil and ns.Tracker and ns.Tracker.InMelee then ctx.melee = ns.Tracker.InMelee() end
+		-- Mongoose Bite / Wing Clip, Auto Shot in range, interact distance
+		-- (Tracker.InMelee). true / false / nil: false must stay false.
+		if ns.Tracker and ns.Tracker.InMelee then ctx.melee = ns.Tracker.InMelee() end
 	end
 	E.ctx = ctx
 	local ready, waiting = {}, {}

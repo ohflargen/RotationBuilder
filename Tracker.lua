@@ -921,6 +921,7 @@ Tracker.TooFew = TooFew
 -- Raptor Strike, Mongoose Bite, Wing Clip ask the game about the target;
 -- Immolation Trap has no target range and goes by "are you in melee".
 local MELEE_STEPS = { 2973, 1495, 2974, 13795 }
+local MELEE_PROBES = { 1495, 2974 } -- what tells you're in melee (see InMelee)
 local meleeByName
 local function IsMeleeStep(id)
 	if not id or ns.IsItem(id) then return false end
@@ -957,9 +958,12 @@ Tracker.StepRange = StepRange
 -- can't tell. Also says how it knows (shown in the step tooltips).
 local function InMelee()
 	if not UnitExists("target") then return nil, "no target" end
-	for i = 1, 3 do -- the melee strikes that have a target range
-		local r, how = StepRange(MELEE_STEPS[i])
-		if r ~= nil then return r, ns.SpellName(MELEE_STEPS[i]) .. " (" .. how .. ")" end
+	-- Mongoose Bite and Wing Clip: instant strikes with a real 5 yd range.
+	-- (Not Raptor Strike: it waits for your next swing, so the game takes it
+	-- at any distance and its range answer can't be trusted.)
+	for _, sid in ipairs(MELEE_PROBES) do
+		local r, how = StepRange(sid)
+		if r ~= nil then return r, ns.SpellName(sid) .. " (" .. how .. ")" end
 	end
 	-- Auto Shot in range means you're past its minimum range: not melee.
 	if StepRange(75) == true then return false, "Auto Shot in range" end
