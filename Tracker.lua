@@ -84,6 +84,9 @@ function Chain:Node(i)
 			elseif T.TooFew and T.TooFew(self.spellID) then
 				GameTooltip:AddLine(string.format("Area spell, and fewer than %d enemies on you: skipped until more join (/rb aoe).",
 					ns.Enemies.Settings().min), 0.6, 0.8, 1, true)
+			elseif T.WrongRange and T.WrongRange(self.spellID) then
+				GameTooltip:AddLine(T.IsMeleeStep(self.spellID) and "Melee only, and you're at range: skipped until the target is close."
+					or "The target is too close for this: skipped while you're in melee.", 0.6, 0.8, 1, true)
 			end
 		end
 		if self.hint then GameTooltip:AddLine(self.hint, 0.6, 0.8, 1, true) end
@@ -907,6 +910,50 @@ local function TooFew(id)
 end
 Tracker.TooFew = TooFew
 
+-- Range (hunters): melee steps only when you're in melee range, and a shot
+-- is skipped when the target is inside its minimum range. Just too far for a
+-- shot keeps it (walk in). Unknown range never skips anything.
+-- Raptor Strike, Mongoose Bite, Wing Clip ask the game about the target;
+-- Immolation Trap has no target range and goes by "are you in melee".
+local MELEE_STEPS = { 2973, 1495, 2974, 13795 }
+local meleeByName
+local function IsMeleeStep(id)
+	if not id or ns.IsItem(id) then return false end
+	if not meleeByName then
+		meleeByName = {}
+		for _, sid in ipairs(MELEE_STEPS) do meleeByName[ns.SpellName(sid)] = true end
+	end
+	return meleeByName[ns.SpellName(id)] == true
+end
+Tracker.IsMeleeStep = IsMeleeStep
+
+local function SpellInRange(name)
+	return ns.Engine and ns.Engine.SpellInRange and ns.Engine.SpellInRange(name)
+end
+
+-- true / false, or nil when the game can't tell (no target, hidden).
+local function InMelee()
+	if not UnitExists("target") then return nil end
+	for i = 1, 3 do -- the melee strikes that have a target range
+		local r = SpellInRange(ns.SpellName(MELEE_STEPS[i]))
+		if r ~= nil then return r end
+	end
+	if CheckInteractDistance then
+		local ok, r = pcall(CheckInteractDistance, "target", 3)
+		if ok and ns.Readable(r) then return r and true or false end
+	end
+	return nil
+end
+Tracker.InMelee = InMelee
+
+local function WrongRange(id)
+	if not id or ns.IsItem(id) or not UnitExists("target") then return false end
+	if IsMeleeStep(id) then return InMelee() == false end
+	if InMelee() ~= true then return false end
+	return SpellInRange(ns.SpellName(id)) == false -- too close for this one
+end
+Tracker.WrongRange = WrongRange
+
 -- Move past steps to skip (not learned, a DoT that's still ticking, or a
 -- proc/stance step that can't be used right now); wrap to the loop start at
 -- the end. Returns "looped" when it wrapped.
@@ -914,7 +961,7 @@ local function Settle()
 	local seq, unknown = Tracker.seq, Tracker.unknown
 	local function skip(i)
 		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or OnCooldown(seq[i])
-			or WrongCreature(seq[i]) or TooFew(seq[i])
+			or WrongCreature(seq[i]) or TooFew(seq[i]) or WrongRange(seq[i])
 	end
 	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
 	if Tracker.step <= #seq then return end
@@ -927,7 +974,7 @@ local function Settle()
 			-- failing that, the one that comes off cooldown soonest.
 			local first, ready, soonest, soonestLeft
 			for i = Tracker.loopFrom, #seq do
-				if not unknown[i] and not WrongCreature(seq[i]) and not TooFew(seq[i]) then
+				if not unknown[i] and not WrongCreature(seq[i]) and not TooFew(seq[i]) and not WrongRange(seq[i]) then
 					first = first or i
 					if not NotNow(seq[i]) and not BuffUp(seq[i]) then
 						local left = CooldownLeft(seq[i])
@@ -1186,6 +1233,37 @@ function Tracker.EnemiesChanged()
 	elseif not Tracker.finished and TooFew(Tracker.seq[Tracker.step]) then
 		Settle()
 	end
+	Render()
+end
+
+-- You moved into or out of melee range (checked a few times a second; the game
+-- has no event for it). Only for rotations with melee steps (hunters): pick
+-- the rotation up again from the top of the loop, so the right half of it
+-- (melee close, shots at range) comes up in its own order.
+local lastMelee
+local function HasMeleeSteps()
+	for _, id in ipairs(Tracker.seq) do
+		if IsMeleeStep(id) then return true end
+	end
+	return false
+end
+function Tracker.RangeCheck()
+	if not hud or #Tracker.seq == 0 or ns.db.hud.mode == "priority" or not HasMeleeSteps() then
+		lastMelee = nil
+		return
+	end
+	local m = InMelee()
+	if m == nil or m == lastMelee then return end
+	local first = lastMelee == nil
+	lastMelee = m
+	if first and not Tracker.untouched then return end -- (just started watching)
+	if Tracker.untouched then
+		Tracker.step = 1
+	else
+		Tracker.step = math.min(Tracker.step, Tracker.loopFrom or 1)
+	end
+	Tracker.finished = false
+	Settle()
 	Render()
 end
 
@@ -1978,7 +2056,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		-- have, a proc that just faded, or a step on cooldown? Move on.
 		local cur = Tracker.seq[Tracker.step]
 		if not Tracker.finished and #Tracker.seq > 0
-			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur)) then
+			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur) or WrongRange(cur)) then
 			Settle()
 			Render()
 		end
@@ -2045,6 +2123,14 @@ function Tracker.Init()
 		pcall(events.RegisterEvent, events, e)
 	end
 	ns.Engine.Init()
+	-- melee range / shooting range (Tracker.RangeCheck)
+	local acc = 0
+	events:SetScript("OnUpdate", function(_, dt)
+		acc = acc + dt
+		if acc < 0.25 then return end
+		acc = 0
+		Tracker.RangeCheck()
+	end)
 end
 
 -- Key binding entry points (see Bindings.xml)

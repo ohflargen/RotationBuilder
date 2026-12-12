@@ -62,7 +62,7 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance",
 	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life",
 	[25296] = "Aspect of the Hawk", [14325] = "Hunter's Mark", [25295] = "Serpent Sting", [14287] = "Arcane Shot",
-	[25294] = "Multi-Shot", [2643] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap",
+	[25294] = "Multi-Shot", [2643] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap", [1495] = "Mongoose Bite", [13795] = "Immolation Trap", [2974] = "Wing Clip", [2973] = "Raptor Strike",
 	[75] = "Auto Shot",
 	-- paladin (seals / blessings / Exorcism are looked up early by the tracker)
 	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
@@ -1250,6 +1250,39 @@ do
 	-- the game can't tell the range: nothing is hidden
 	range = {}
 	assert(upd() == "Arcane Shot", "unknown range: Arcane Shot, got " .. tostring(E.now and E.now.name))
+
+	-- step-by-step: melee steps up close, shots at range (Tracker.WrongRange)
+	do
+		local T = ns.Tracker
+		assert(T.IsMeleeStep(2973) and T.IsMeleeStep(14266) and T.IsMeleeStep(13795) and not T.IsMeleeStep(75))
+		assert(T.InMelee() == nil and not T.WrongRange(2973) and not T.WrongRange(3044), "unknown range: nothing skipped")
+		at(true, false) -- shooting range
+		assert(T.InMelee() == false and T.WrongRange(2973) and T.WrongRange(13795), "at range: melee steps skipped")
+		assert(not T.WrongRange(3044) and not T.WrongRange(75), "at range: shots in")
+		at(false, true) -- in melee
+		assert(T.InMelee() == true and not T.WrongRange(2973) and not T.WrongRange(13795), "in melee: melee steps in")
+		assert(T.WrongRange(3044) and T.WrongRange(75), "in melee: shots skipped (too close)")
+		at(false, false) -- too far for anything
+		assert(not T.WrongRange(3044), "too far: the shot stays (walk in)")
+		-- the tracker switches halves when you move
+		local oldMode, saved = ns.db.hud.mode, { T.seq, T.unknown, T.loopFrom, T.step, T.untouched, T.finished }
+		ns.db.hud.mode = "sequence"
+		cds, targetAuras = {}, {}
+		usable = { ["Mongoose Bite"] = false }
+		T.seq, T.unknown, T.loopFrom = { 3044, 1495, 2973, 75 }, {}, 1
+		T.step, T.untouched, T.finished = 1, false, false
+		at(true, false); T.RangeCheck() -- starts watching
+		at(false, true); T.RangeCheck()
+		assert(T.seq[T.step] == 2973, "moved into melee: Raptor Strike, got " .. tostring(T.seq[T.step]))
+		at(true, false); T.RangeCheck()
+		assert(T.seq[T.step] == 3044, "back at range: Arcane Shot, got " .. tostring(T.seq[T.step]))
+		cds["Arcane Shot"] = { now, 6 }
+		at(false, true); T.RangeCheck(); at(true, false); T.RangeCheck()
+		assert(T.seq[T.step] == 75, "at range, Arcane recharging: Auto Shot, got " .. tostring(T.seq[T.step]))
+		T.seq, T.unknown, T.loopFrom, T.step, T.untouched, T.finished = saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]
+		ns.db.hud.mode = oldMode
+		cds = {}
+	end
 	C_Spell.IsSpellInRange = nil
 	usable, cds, targetAuras = {}, {}, {}
 

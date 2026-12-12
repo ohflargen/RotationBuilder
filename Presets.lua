@@ -310,9 +310,14 @@ P.WARLOCK = {
 local AUTO_SHOT, RAPTOR_STRIKE, SERPENT_STING, ARCANE_SHOT = 75, 2973, 1978, 3044
 local HUNTERS_MARK, ASPECT_HAWK, MULTI_SHOT, AIMED_SHOT = 1130, 13165, 2643, 19434
 local RAPID_FIRE, SUMMON_HAWK, INTIMIDATION, BESTIAL_WRATH = 3045, 1293241, 19577, 19574
+local MONGOOSE_BITE, IMMOLATION_TRAP = 1495, 13795
+-- Melee steps sit just before Auto Shot: the tracker skips them while you're
+-- at range and skips the shots while the target is too close for them, so
+-- you get the melee half up close and the shooting half at range.
 
 -- Icy Veins uses Multi-Shot for cleave and AoE only: it's an area spell
 -- (Enemies.lua), skipped with fewer than 2 enemies on you.
+local RANGE_NOTE = " Up close it switches to Mongoose Bite, Raptor Strike and Immolation Trap; back at range, the shots."
 local AOE_NOTE = " Multi-Shot only comes up with 2 or more enemies on you."
 -- One sting per hunter on a target: Scorpid Sting would replace Serpent Sting.
 local STING_NOTE = " Scorpid Sting isn't a step: it replaces your Serpent Sting (one sting per target), so only swap to it on a tough melee mob that's hurting you or your pet."
@@ -321,47 +326,55 @@ local PET_NOTE = " Send your pet in first and give it a couple of seconds to gra
 P.HUNTER = {
 	{
 		name = "Auto Shot", minLevel = 1,
-		spells = { AUTO_SHOT }, loopFrom = 1,
-		notes = "Auto Shot from range. Raptor Strike if something reaches you.",
+		spells = { RAPTOR_STRIKE, AUTO_SHOT }, loopFrom = 1,
+		old = { { AUTO_SHOT } },
+		notes = "Auto Shot from range. Raptor Strike if something reaches you: it comes up on its own in melee.",
 	},
 	{
 		name = "Sting & Shoot", minLevel = 4,
-		spells = { SERPENT_STING, AUTO_SHOT }, loopFrom = 1,
+		spells = { SERPENT_STING, RAPTOR_STRIKE, AUTO_SHOT }, loopFrom = 1,
+		old = { { SERPENT_STING, AUTO_SHOT } },
 		notes = "Serpent Sting, then Auto Shot. The tracker brings the Sting back when it wears off.",
 	},
 	{
 		name = "Mark, Sting, Arcane", minLevel = 6,
-		spells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT }, loopFrom = 2,
+		spells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, RAPTOR_STRIKE, AUTO_SHOT }, loopFrom = 2,
+		old = { { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT } },
 		notes = "Hunter's Mark before the pull, Serpent Sting, Arcane Shot when it's ready, Auto Shot between. Raptor Strike and Wing Clip if a mob gets to you.",
 	},
 	{
 		name = "Pet & Hawk", minLevel = 10,
-		spells = { ASPECT_HAWK, HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT }, loopFrom = 3,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, RAPTOR_STRIKE, AUTO_SHOT }, loopFrom = 3,
+		old = { { ASPECT_HAWK, HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, AUTO_SHOT } },
 		notes = "Aspect of the Hawk (skipped while it's on), Hunter's Mark, then Sting, Arcane Shot and Auto Shot." .. PET_NOTE .. " Mend Pet when it gets low.",
 	},
 	{
 		name = "Sting & Arcane", minLevel = 18, oldNames = { "Multi-Shot" },
-		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
-		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Keep Serpent Sting up and fire Arcane Shot when it's ready, Auto Shot between. Rapid Fire and Aimed Shot join in once you learn them." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, MONGOOSE_BITE, RAPTOR_STRIKE, IMMOLATION_TRAP, AUTO_SHOT },
+		old = { { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT } },
+		optional = { RAPID_FIRE, AIMED_SHOT, MONGOOSE_BITE, IMMOLATION_TRAP }, loopFrom = 3,
+		notes = "Keep Serpent Sting up and fire Arcane Shot when it's ready, Auto Shot between. Rapid Fire and Aimed Shot join in once you learn them." .. RANGE_NOTE .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Summon Hawk", minLevel = 25, spec = "Beast Mastery",
-		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
-		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, MONGOOSE_BITE, RAPTOR_STRIKE, IMMOLATION_TRAP, AUTO_SHOT },
+		old = { { ASPECT_HAWK, HUNTERS_MARK, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT } },
+		optional = { RAPID_FIRE, AIMED_SHOT, MONGOOSE_BITE, IMMOLATION_TRAP }, loopFrom = 3,
+		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. RANGE_NOTE .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Intimidation", minLevel = 36, spec = "Beast Mastery",
-		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
-		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Intimidation (talent) stuns the target and gives your pet a big chunk of threat: use it right after your pet engages. Summon Hawk on cooldown, keep 2 hawks." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, MONGOOSE_BITE, RAPTOR_STRIKE, IMMOLATION_TRAP, AUTO_SHOT },
+		old = { { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT } },
+		optional = { RAPID_FIRE, AIMED_SHOT, MONGOOSE_BITE, IMMOLATION_TRAP }, loopFrom = 3,
+		notes = "Intimidation (talent) stuns the target and gives your pet a big chunk of threat: use it right after your pet engages. Summon Hawk on cooldown, keep 2 hawks." .. RANGE_NOTE .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
 		name = "BM: Bestial Wrath", minLevel = 40, spec = "Beast Mastery",
-		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, BESTIAL_WRATH, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT },
-		optional = { RAPID_FIRE, AIMED_SHOT }, loopFrom = 3,
-		notes = "Bestial Wrath (talent) with Rapid Fire on tougher mobs and elites; both are skipped while recharging. Summon Hawk on cooldown, keep 2 hawks." .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
+		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, BESTIAL_WRATH, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, MONGOOSE_BITE, RAPTOR_STRIKE, IMMOLATION_TRAP, AUTO_SHOT },
+		old = { { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, BESTIAL_WRATH, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT } },
+		optional = { RAPID_FIRE, AIMED_SHOT, MONGOOSE_BITE, IMMOLATION_TRAP }, loopFrom = 3,
+		notes = "Bestial Wrath (talent) with Rapid Fire on tougher mobs and elites; both are skipped while recharging. Summon Hawk on cooldown, keep 2 hawks." .. RANGE_NOTE .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 }
 
