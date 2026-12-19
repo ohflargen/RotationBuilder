@@ -657,10 +657,18 @@ do
 	ns.knownByName = nil
 	known = {}
 	mockSpec = "No spec"
-	for _, id in ipairs({ 403, 8042 }) do knows[id] = true end
+	-- totems sit inside the repeating part, so one that runs out mid-fight comes back
+	for _, def in ipairs(ns.Presets.SHAMAN) do
+		for i, id in ipairs(def.spells) do
+			if ns.Tracker.TotemInfo and ns.Tracker.TotemInfo(id) or ({ [3599] = 1, [8071] = 1, [8075] = 1, [8512] = 1 })[id] then
+				assert(i >= (def.loopFrom or 1), def.name .. ": totem step " .. i .. " is outside the loop")
+			end
+		end
+	end
+	for _, id in ipairs({ 403, 8042, 8071 }) do knows[id] = true end
 	level = 6
-	assert(ns.Profiles.ActiveName() == "Bolt & Earth Shock", "level 6: Bolt & Earth Shock")
-	for _, id in ipairs({ 8050, 3599, 8071, 8075 }) do knows[id] = true end
+	assert(ns.Profiles.ActiveName() == "Bolt, Stoneskin & Shock", "level 6: Bolt, Stoneskin & Shock")
+	for _, id in ipairs({ 8050, 3599, 8075 }) do knows[id] = true end
 	level = 12
 	assert(ns.Profiles.ActiveName() == "Searing & Flame Shock", "level 12: Searing & Flame Shock")
 	mockSpec = "Enhancement"

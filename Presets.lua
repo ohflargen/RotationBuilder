@@ -395,7 +395,7 @@ local SEARING_TOTEM, STONESKIN_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM = 359
 local STORMSTRIKE, ELEMENTAL_MASTERY = 17364, 16166
 
 local SH_WATCH_NOTE = " Lightning Shield and your weapon imbue are in the small row above the rotation: they light up when one is missing."
-local SH_TOTEM_NOTE = " Totems are skipped while one of that element is still down, so they come back when it runs out. Drop them where you'll fight: they don't follow you."
+local SH_TOTEM_NOTE = " Totems are skipped while one of that element is still down, so they come back when it runs out, even mid-fight. Drop them where you'll fight: they don't follow you."
 local SH_MELEE_NOTE = " Between shocks, melee: the tracker waits on the next shock while you swing."
 
 P.SHAMAN = {
@@ -405,14 +405,16 @@ P.SHAMAN = {
 		notes = "Pull with Lightning Bolt (two if there's time), then melee to save mana. Cast more Bolts only if the fight drags or you have mana to spare." .. SH_WATCH_NOTE,
 	},
 	{
-		name = "Bolt & Earth Shock", minLevel = 4,
-		spells = { LIGHTNING_BOLT, LIGHTNING_BOLT, EARTH_SHOCK }, loopFrom = 3,
-		notes = "Two Lightning Bolts while it runs in, then Earth Shock every time it's ready." .. SH_MELEE_NOTE .. " Earth Shock also interrupts casters." .. SH_WATCH_NOTE,
+		name = "Bolt, Stoneskin & Shock", minLevel = 4, oldNames = { "Bolt & Earth Shock" },
+		spells = { LIGHTNING_BOLT, LIGHTNING_BOLT, STONESKIN_TOTEM, EARTH_SHOCK }, loopFrom = 3,
+		old = { { LIGHTNING_BOLT, LIGHTNING_BOLT, EARTH_SHOCK } },
+		notes = "Two Lightning Bolts while it runs in, Stoneskin Totem as it reaches you, then Earth Shock every time it's ready." .. SH_MELEE_NOTE .. " Earth Shock also interrupts casters." .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 	{
 		name = "Searing & Flame Shock", minLevel = 10,
-		spells = { SEARING_TOTEM, STONESKIN_TOTEM, LIGHTNING_BOLT, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 4,
-		notes = "Drop Searing Totem and Stoneskin Totem, pull with Lightning Bolt, then keep Flame Shock ticking and Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. " Try Strength of Earth instead of Stoneskin for more melee damage: ImpactMeter shows which one pays off." .. SH_WATCH_NOTE,
+		spells = { LIGHTNING_BOLT, SEARING_TOTEM, STONESKIN_TOTEM, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 2,
+		old = { { SEARING_TOTEM, STONESKIN_TOTEM, LIGHTNING_BOLT, FLAME_SHOCK, EARTH_SHOCK } },
+		notes = "Pull with Lightning Bolt, drop Searing Totem and Stoneskin Totem while it runs in, then keep Flame Shock ticking and Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. " Try Strength of Earth instead of Stoneskin for more melee damage: ImpactMeter shows which one pays off." .. SH_WATCH_NOTE,
 	},
 	{
 		name = "Elemental: Searing & Bolt", minLevel = 20, spec = "Elemental",
