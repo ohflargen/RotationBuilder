@@ -709,6 +709,44 @@ do
 	GetWeaponEnchantInfo = function() return true, 250000 end
 	assert(ns.Watch.State(item) == "up", "imbue up")
 	GetWeaponEnchantInfo = nil
+	-- out of mana: the rotation says melee (casters only)
+	local oldUsable, oldPT = C_Spell.IsSpellUsable, UnitPowerType
+	local broke = true
+	C_Spell.IsSpellUsable = function() if broke then return false, true end return true, false end
+	UnitPowerType = function() return 0, "MANA" end
+	assert(ns.Tracker.OutOfMana(8042), "no mana for Earth Shock")
+	broke = false
+	assert(not ns.Tracker.OutOfMana(8042), "mana back")
+	broke = true
+	UnitPowerType = function() return 1, "RAGE" end
+	assert(not ns.Tracker.OutOfMana(8042), "rage steps wait instead")
+	-- hidden answer: compare readable mana with the cost
+	UnitPowerType = function() return 0, "MANA" end
+	C_Spell.IsSpellUsable = function() return setmetatable({}, {}) end
+	local oldReadable2, oldCost, oldUP = ns.Readable, C_Spell.GetSpellPowerCost, UnitPower
+	ns.Readable = function(v) return type(v) ~= "table" or getmetatable(v) == nil end
+	C_Spell.GetSpellPowerCost = function() return { { type = 0, cost = 30 } } end
+	UnitPower = function() return 12 end
+	assert(ns.Tracker.OutOfMana(8042), "12 mana < 30")
+	UnitPower = function() return 80 end
+	assert(not ns.Tracker.OutOfMana(8042), "80 mana is enough")
+	ns.Readable, C_Spell.GetSpellPowerCost, UnitPower = oldReadable2, oldCost, oldUP
+	-- on screen: in a fight, Auto Attack and "out of mana: melee"
+	C_Spell.IsSpellUsable = function() if broke then return false, true end return true, false end
+	level = 6
+	ns.Tracker.Refresh()
+	local oldCombat = UnitAffectingCombat
+	UnitAffectingCombat = function() return true end
+	broke = true
+	fire("SPELL_UPDATE_USABLE")
+	local _, _, _, statusFS = ns.Tracker.Widgets()
+	print("  oom status:", statusFS:GetText())
+	assert(ns.Tracker.oom and statusFS:GetText():find("out of mana"), "out of mana: melee shown")
+	broke = false
+	fire("SPELL_UPDATE_USABLE")
+	assert(not ns.Tracker.oom and not statusFS:GetText():find("out of mana"), "mana back: the spell again")
+	UnitAffectingCombat = oldCombat
+	C_Spell.IsSpellUsable, UnitPowerType = oldUsable, oldPT
 	IsPlayerSpell = nil
 	ns.knownByName = nil
 	mockSpec = "Arms"

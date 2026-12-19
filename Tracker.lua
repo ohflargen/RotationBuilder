@@ -768,6 +768,40 @@ local function NotNow(id)
 end
 Tracker.NotNow = NotNow
 
+-- Not enough mana for this step (casters only: Rage and Energy come back
+-- quickly, so those steps wait). Then the rotation says melee instead.
+-- The game's own "not enough power" answer first; else, when your mana and
+-- the spell's cost can both be read, compare them. Unknown = affordable.
+local AUTO_ATTACK = 6603
+Tracker.AUTO_ATTACK = AUTO_ATTACK
+local function OutOfMana(id)
+	if not id or ns.IsItem(id) then return false end
+	local okT, ptype = pcall(UnitPowerType, "player")
+	if not okT or not ns.Readable(ptype) or ptype ~= 0 then return false end
+	local name = ns.SpellName(id)
+	if name:find("^spell:") then return false end
+	local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+	if fn then
+		local ok, usable, noPower = pcall(fn, name)
+		if ok and ns.Readable(usable) then
+			if usable then return false end
+			return (noPower and ns.Readable(noPower)) and true or false
+		end
+	end
+	local costFn = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
+	if not costFn then return false end
+	local okC, costs = pcall(costFn, name)
+	local okP, mana = pcall(UnitPower, "player", 0)
+	if not okC or type(costs) ~= "table" or not okP or not ns.Readable(mana) then return false end
+	for _, c in ipairs(costs) do
+		if ns.Readable(c.type) and c.type == 0 and ns.Readable(c.cost) and type(c.cost) == "number" then
+			return mana < c.cost
+		end
+	end
+	return false
+end
+Tracker.OutOfMana = OutOfMana
+
 -- On a real cooldown (not just the global cooldown)? Skipped then, so a
 -- 1 min Bloodrage or a 2 min trinket doesn't hold up the next pull; it comes
 -- back on a later pass. A cooldown about to finish (under a second) waits.
@@ -1282,14 +1316,32 @@ function Tracker.PushHistory(id)
 	if Conveyor() and not (Compact() and first) then Slide() end
 end
 
+local OOM_TEXT = "|cff4fa3ffout of mana: melee|r"
+
+-- In a fight without the mana for the step: melee until you have it.
+local function Starved()
+	if Tracker.finished or Resting() then return false end
+	return OutOfMana(Tracker.seq[Tracker.step])
+end
+Tracker.Starved = Starved
+
 local function Render(flashWrong)
 	if not hud or #Tracker.seq == 0 then return end
+	local oom = Starved()
+	Tracker.oom = oom
 	if Conveyor() then
 		local rest = Resting()
 		local cur = (not Tracker.finished) and Tracker.seq[Tracker.step] or nil
 		local _, R = Sides()
-		RenderConveyor(cur, Upcoming(R), nil, rest and "idle" or (flashWrong and "wrong" or "current"), PAD)
-		UpdateStatus(rest and "|cff9d9d9dready|r" or nil)
+		local nexts = Upcoming(R)
+		if oom then
+			-- Auto Attack in the middle; the spell you're saving up for is next
+			table.insert(nexts, 1, cur)
+			nexts[R + 1] = nil
+			cur = AUTO_ATTACK
+		end
+		RenderConveyor(cur, nexts, nil, rest and "idle" or (flashWrong and "wrong" or "current"), PAD)
+		UpdateStatus(rest and "|cff9d9d9dready|r" or (oom and OOM_TEXT) or nil)
 		Tracker.UpdateGlow()
 		return
 	end
@@ -1298,7 +1350,7 @@ local function Render(flashWrong)
 		UpdateStatus("|cff9d9d9dready|r")
 	else
 		chain:SetStates(Tracker.finished and (#Tracker.seq + 1) or Tracker.step, flashWrong)
-		UpdateStatus()
+		UpdateStatus(oom and OOM_TEXT or nil)
 	end
 	Tracker.UpdateGlow()
 end
@@ -1626,7 +1678,7 @@ function Tracker.UpdateGlow()
 		if Priority() then
 			want = ns.Engine.now and ns.Engine.now.id
 		else
-			want = Tracker.seq[Tracker.step]
+			want = Tracker.oom and AUTO_ATTACK or Tracker.seq[Tracker.step]
 		end
 	end
 	-- A cast to stop beats the rotation's spell.
@@ -2143,6 +2195,8 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
 		if event == "UNIT_AURA" and unit == "player" then Tracker.UpdateWatch() end
 		if event == "PLAYER_TARGET_CHANGED" then Render() end -- (wakes up / rests)
+		-- Ran out of mana for the step, or have it again: melee <-> spell.
+		if event == "SPELL_UPDATE_USABLE" and #Tracker.seq > 0 and Starved() ~= (Tracker.oom or false) then Render() end
 		-- Nothing cast yet: re-check from the top, so a step skipped a moment
 		-- ago comes back once it's allowed (switch to Battle Stance and
 		-- Charge reappears; Bloodrage's cooldown runs out).

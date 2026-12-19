@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.29.1"
+ns.VERSION = "0.29.2"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
