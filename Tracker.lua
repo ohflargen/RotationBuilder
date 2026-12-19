@@ -79,6 +79,8 @@ function Chain:Node(i)
 		elseif not self.unknown and T and T.NotNow and not ns.IsItem(self.spellID) then
 			if T.BuffUp(self.spellID) then
 				GameTooltip:AddLine("You already have this buff: skipped until it wears off.", 0.6, 0.8, 1, true)
+			elseif T.TotemUp and T.TotemUp(self.spellID) then
+				GameTooltip:AddLine("A totem of this element is already down: skipped until it runs out.", 0.6, 0.8, 1, true)
 			elseif T.NotNow(self.spellID) then
 				GameTooltip:AddLine("Can't be used right now (needs a proc, a different stance or a shield, or you're in combat): skipped until it lights up.", 0.6, 0.8, 1, true)
 			elseif T.TooFew and T.TooFew(self.spellID) then
@@ -602,6 +604,7 @@ local SEED_DOTS = {
 	[348] = 15, [172] = 12, [980] = 24, [18265] = 30, -- Immolate, Corruption, Agony, Siphon Life
 	[772] = 9,                                        -- Rend
 	[589] = 18, [8921] = 9, [5570] = 12, [1978] = 15, -- SW: Pain, Moonfire, Insect Swarm, Serpent Sting
+	[8050] = 12,                                      -- Flame Shock
 }
 local DEFAULT_DURATION = 12
 local seedNames -- name -> base duration
@@ -886,6 +889,50 @@ local function BuffUp(id)
 end
 Tracker.BuffUp = BuffUp
 
+-- Shaman totems (rank 1 IDs, matched by name): their element's totem slot
+-- (1 Fire, 2 Earth, 3 Water, 4 Air) and how long rank 1 lasts. A totem step
+-- is skipped while any totem of its element is down: dropping a new one
+-- would replace it. GetTotemInfo answers that; when the game hides it, your
+-- last cast of a totem of that element plus its duration stands in.
+local TOTEMS = {
+	[3599] = { 1, 30 }, [1535] = { 1, 5 }, [8190] = { 1, 20 }, [8227] = { 1, 120 },  -- Searing, Fire Nova, Magma, Flametongue
+	[8181] = { 1, 120 },                                                          -- Frost Resistance
+	[8071] = { 2, 120 }, [8075] = { 2, 120 }, [5730] = { 2, 15 }, [2484] = { 2, 45 }, -- Stoneskin, Strength of Earth, Stoneclaw, Earthbind
+	[8143] = { 2, 120 },                                                          -- Tremor
+	[5394] = { 3, 60 }, [5675] = { 3, 60 }, [8184] = { 3, 120 },                      -- Healing Stream, Mana Spring, Fire Resistance
+	[8166] = { 3, 120 }, [8170] = { 3, 120 },                                       -- Poison / Disease Cleansing
+	[8512] = { 4, 120 }, [8835] = { 4, 120 }, [10595] = { 4, 120 }, [8177] = { 4, 45 }, -- Windfury, Grace of Air, Nature Resistance, Grounding
+}
+local totemByName
+local function TotemInfo(id)
+	if not id or ns.IsItem(id) then return nil end
+	if not totemByName then
+		totemByName = {}
+		for sid, t in pairs(TOTEMS) do
+			local n = ns.SpellName(sid)
+			if not n:find("^spell:") then totemByName[n] = { slot = t[1], secs = t[2] } end
+		end
+	end
+	return totemByName[ns.SpellName(id)]
+end
+
+local function TotemUp(id)
+	local t = TotemInfo(id)
+	if not t then return false end
+	if GetTotemInfo then
+		local ok, have = pcall(GetTotemInfo, t.slot)
+		if ok and ns.Readable(have) then return have and true or false end
+	end
+	-- hidden: the newest totem of this element you cast, if it hasn't run out
+	local now = GetTime()
+	for n, o in pairs(totemByName) do
+		local at = o.slot == t.slot and lastCastAt[n]
+		if at and now - at < o.secs then return true end
+	end
+	return false
+end
+Tracker.TotemUp = TotemUp
+
 -- Spells that only work on some creature types (Exorcism, Holy Wrath: Undead
 -- and Demons). Skipped against anything else; shown when the type can't be read.
 local CREATURE_ONLY = { [879] = { "Undead", "Demon" }, [2812] = { "Undead", "Demon" } }
@@ -993,7 +1040,7 @@ Tracker.WrongRange = WrongRange
 local function Settle()
 	local seq, unknown = Tracker.seq, Tracker.unknown
 	local function skip(i)
-		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or OnCooldown(seq[i])
+		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or TotemUp(seq[i]) or OnCooldown(seq[i])
 			or WrongCreature(seq[i]) or TooFew(seq[i]) or WrongRange(seq[i])
 	end
 	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
@@ -1009,7 +1056,7 @@ local function Settle()
 			for i = Tracker.loopFrom, #seq do
 				if not unknown[i] and not WrongCreature(seq[i]) and not TooFew(seq[i]) and not WrongRange(seq[i]) then
 					first = first or i
-					if not NotNow(seq[i]) and not BuffUp(seq[i]) then
+					if not NotNow(seq[i]) and not BuffUp(seq[i]) and not TotemUp(seq[i]) then
 						local left = CooldownLeft(seq[i])
 						if left <= WAIT_UNDER then ready = ready or i
 						elseif not soonestLeft or left < soonestLeft then soonest, soonestLeft = i, left end
@@ -2110,7 +2157,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		-- have, a proc that just faded, or a step on cooldown? Move on.
 		local cur = Tracker.seq[Tracker.step]
 		if not Tracker.finished and #Tracker.seq > 0
-			and (DotUp(cur) or BuffUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur) or WrongRange(cur)) then
+			and (DotUp(cur) or BuffUp(cur) or TotemUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur) or WrongRange(cur)) then
 			Settle()
 			Render()
 		end

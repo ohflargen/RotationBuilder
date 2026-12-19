@@ -378,6 +378,66 @@ P.HUNTER = {
 	},
 }
 
+-- Shaman: built from the Icy Veins "WoW Forever" Elemental and Enhancement
+-- single-target priorities (Searing Totem placed before the pull, Flame Shock
+-- kept up, Chain Lightning on cooldown, Lightning Bolt filler for Elemental;
+-- Flame Shock, Stormstrike, Earth Shock for Enhancement), scaled down for
+-- levelling: below 20 it's the classic "pull with Lightning Bolt, then
+-- shocks and melee" that saves the most mana.
+-- Totem steps are skipped while a totem of that element is already down
+-- (Tracker.TotemUp), so they come back only when it expires or you move on.
+-- Flame Shock is a DoT (skipped while it ticks) and shares its cooldown with
+-- Earth Shock, which the tracker skips while the shocks recharge.
+-- Lightning Shield and your weapon imbue (Rockbiter, Flametongue, Windfury)
+-- aren't steps: they're in the watch row above the rotation (Watch.lua).
+local LIGHTNING_BOLT, EARTH_SHOCK, FLAME_SHOCK, CHAIN_LIGHTNING = 403, 8042, 8050, 421
+local SEARING_TOTEM, STONESKIN_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM = 3599, 8071, 8075, 8512
+local STORMSTRIKE, ELEMENTAL_MASTERY = 17364, 16166
+
+local SH_WATCH_NOTE = " Lightning Shield and your weapon imbue are in the small row above the rotation: they light up when one is missing."
+local SH_TOTEM_NOTE = " Totems are skipped while one of that element is still down, so they come back when it runs out. Drop them where you'll fight: they don't follow you."
+local SH_MELEE_NOTE = " Between shocks, melee: the tracker waits on the next shock while you swing."
+
+P.SHAMAN = {
+	{
+		name = "Bolt & Melee", minLevel = 1,
+		spells = { LIGHTNING_BOLT }, loopFrom = 1,
+		notes = "Pull with Lightning Bolt (two if there's time), then melee to save mana. Cast more Bolts only if the fight drags or you have mana to spare." .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Bolt & Earth Shock", minLevel = 4,
+		spells = { LIGHTNING_BOLT, LIGHTNING_BOLT, EARTH_SHOCK }, loopFrom = 3,
+		notes = "Two Lightning Bolts while it runs in, then Earth Shock every time it's ready." .. SH_MELEE_NOTE .. " Earth Shock also interrupts casters." .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Searing & Flame Shock", minLevel = 10,
+		spells = { SEARING_TOTEM, STONESKIN_TOTEM, LIGHTNING_BOLT, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 4,
+		notes = "Drop Searing Totem and Stoneskin Totem, pull with Lightning Bolt, then keep Flame Shock ticking and Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. " Try Strength of Earth instead of Stoneskin for more melee damage: ImpactMeter shows which one pays off." .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Elemental: Searing & Bolt", minLevel = 20, spec = "Elemental",
+		spells = { SEARING_TOTEM, FLAME_SHOCK, LIGHTNING_BOLT }, loopFrom = 1,
+		notes = "Icy Veins Elemental: Searing Totem down before the pull, Flame Shock on the target (refresh when it falls off), Lightning Bolt as your filler." .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Elemental: Chain Lightning", minLevel = 32, spec = "Elemental",
+		spells = { SEARING_TOTEM, FLAME_SHOCK, ELEMENTAL_MASTERY, CHAIN_LIGHTNING, LIGHTNING_BOLT },
+		optional = { ELEMENTAL_MASTERY }, loopFrom = 1,
+		notes = "Searing Totem, Flame Shock, Chain Lightning on cooldown, Lightning Bolt between. Elemental Mastery (talent) joins once you have it: use it on cooldown." .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Enhancement: Shocks", minLevel = 20, spec = "Enhancement",
+		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 1,
+		notes = "Searing Totem and Strength of Earth Totem, Flame Shock on the target, Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+	},
+	{
+		name = "Enhancement: Windfury", minLevel = 32, spec = "Enhancement",
+		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK },
+		optional = { STORMSTRIKE }, loopFrom = 1,
+		notes = "Searing, Strength of Earth and Windfury Totems, Flame Shock, Stormstrike (talent, once you have it) on cooldown, then Earth Shock: Stormstrike makes it hit harder." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+	},
+}
+
 -- { id, ... } -> { [id] = true } for a preset's optional steps.
 local function OptionalSet(def)
 	if not def.optional then return nil end

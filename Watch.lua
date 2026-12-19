@@ -52,6 +52,12 @@ W.LIST = {
 		{ ids = { 13165, 13163 }, note = "Aspect of the Hawk (or the Monkey before you have Hawk). Swap back after using Cheetah." },
 		{ ids = { 19506 }, note = "Trueshot Aura." },
 	},
+	SHAMAN = {
+		{ ids = { 324 }, note = "Lightning Shield: recast when its charges are used up." },
+		-- (`weapon`: a weapon imbue, read from your main hand, not your buffs)
+		{ ids = { 8232, 8024, 8017 }, weapon = true,
+			note = "Keep a weapon imbue on: Rockbiter early, Flametongue from 10, Windfury from 30 (Enhancement). It lasts 5 minutes." },
+	},
 }
 
 local function Class()
@@ -145,6 +151,15 @@ function W.State(item)
 			if grouped and buffs[ns.SpellName(sid)] then return "wrong", sid end
 		end
 		return "fine", item.id
+	end
+	if item.entry.weapon then
+		-- which imbue is on can't be told, only that one is (and for how long)
+		if not GetWeaponEnchantInfo then return "unknown", item.id end
+		local ok, has, ms = pcall(GetWeaponEnchantInfo)
+		if not ok or not Readable(has) then return "unknown", item.id end
+		if not has then return "missing", item.id end
+		local left = Readable(ms) and type(ms) == "number" and ms / 1000 or nil
+		return (left and left <= LOW) and "low" or "up", item.id, left
 	end
 	local buffs = PlayerBuffs()
 	local hidden = buffs == nil

@@ -68,7 +68,9 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] 
 	[21084] = "Seal of Righteousness", [20375] = "Seal of Command", [21082] = "Seal of the Crusader",
 	[19740] = "Blessing of Might", [25780] = "Righteous Fury", [879] = "Exorcism", [2812] = "Holy Wrath",
 	[20271] = "Judgement", [26573] = "Consecration", [24275] = "Hammer of Wrath", [20925] = "Holy Shield",
-	[10333] = "Holy Strike", [679] = "Holy Strike", [1311649] = "Seal of Fury", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom" }
+	[10333] = "Holy Strike", [679] = "Holy Strike", [1311649] = "Seal of Fury", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom",
+	-- shaman (DoT and totem lists are looked up early by the tracker)
+	[8050] = "Flame Shock", [3599] = "Searing Totem", [8071] = "Stoneskin Totem", [8075] = "Strength of Earth Totem", [8512] = "Windfury Totem" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -636,6 +638,76 @@ ns.knownByName = nil
 mockSpec = "Arms"
 function UnitClass() return "Warrior", "WARRIOR" end
 print("  hunter ok")
+
+------------------------------------------------------------------ shaman
+print("== shaman")
+do
+	function UnitClass() return "Shaman", "SHAMAN" end
+	for id, n in pairs({ [403] = "Lightning Bolt", [8042] = "Earth Shock", [8050] = "Flame Shock", [421] = "Chain Lightning",
+		[3599] = "Searing Totem", [8071] = "Stoneskin Totem", [8075] = "Strength of Earth Totem", [8512] = "Windfury Totem",
+		[17364] = "Stormstrike", [16166] = "Elemental Mastery", [324] = "Lightning Shield",
+		[8232] = "Windfury Weapon", [8024] = "Flametongue Weapon", [8017] = "Rockbiter Weapon" }) do
+		names[id] = n
+	end
+	local sa, _, sm = ns.Presets.Install()
+	print("shaman added", sa, "missing", table.concat(sm, ","))
+	assert(sa == 7 and #sm == 0, "7 shaman presets")
+	local knows = {}
+	IsPlayerSpell = function(id) return knows[id] or false end
+	ns.knownByName = nil
+	known = {}
+	mockSpec = "No spec"
+	for _, id in ipairs({ 403, 8042 }) do knows[id] = true end
+	level = 6
+	assert(ns.Profiles.ActiveName() == "Bolt & Earth Shock", "level 6: Bolt & Earth Shock")
+	for _, id in ipairs({ 8050, 3599, 8071, 8075 }) do knows[id] = true end
+	level = 12
+	assert(ns.Profiles.ActiveName() == "Searing & Flame Shock", "level 12: Searing & Flame Shock")
+	mockSpec = "Enhancement"
+	level = 34
+	knows[8512] = true
+	print("shaman 34 Enhancement:", ns.Profiles.ActiveName())
+	assert(ns.Profiles.ActiveName() == "Enhancement: Windfury", "Stormstrike is optional")
+	mockSpec = "Elemental"
+	knows[421] = true
+	assert(ns.Profiles.ActiveName() == "Elemental: Chain Lightning", "Elemental Mastery is optional")
+	-- Flame Shock is a DoT; the shield and imbues are watched, not steps
+	assert(ns.Tracker.IsDot(8050), "Flame Shock is a DoT")
+	assert(ns.Watch.IsWatched(324) and ns.Watch.IsWatched(8017), "Lightning Shield and imbues are watched")
+	-- totems: skipped while one of their element is down
+	local slots = {}
+	GetTotemInfo = function(slot) return slots[slot] or false end
+	assert(not ns.Tracker.TotemUp(3599), "no fire totem: Searing wanted")
+	slots[1] = true
+	assert(ns.Tracker.TotemUp(3599), "a fire totem is down: Searing skipped")
+	assert(not ns.Tracker.TotemUp(8071), "earth slot empty: Stoneskin wanted")
+	assert(not ns.Tracker.TotemUp(403), "not a totem")
+	-- hidden slots: the last cast of that element stands in
+	GetTotemInfo = function() return setmetatable({}, {}) end
+	local oldReadable = ns.Readable
+	ns.Readable = function(v) return type(v) ~= "table" and oldReadable(v) end
+	ns.Tracker.lastCastAt["Stoneskin Totem"] = now
+	assert(ns.Tracker.TotemUp(8075), "hidden: Stoneskin cast just now covers Strength of Earth")
+	ns.Tracker.lastCastAt["Stoneskin Totem"] = now - 200
+	assert(not ns.Tracker.TotemUp(8075), "hidden: ran out after 2 minutes")
+	ns.Readable = oldReadable
+	GetTotemInfo = nil
+	-- weapon imbue in the watch row
+	local item = { entry = ns.Watch.LIST.SHAMAN[2], id = 8017 }
+	GetWeaponEnchantInfo = function() return false end
+	assert(ns.Watch.State(item) == "missing", "no imbue: missing")
+	GetWeaponEnchantInfo = function() return true, 30000 end
+	assert(ns.Watch.State(item) == "low", "30 s left: low")
+	GetWeaponEnchantInfo = function() return true, 250000 end
+	assert(ns.Watch.State(item) == "up", "imbue up")
+	GetWeaponEnchantInfo = nil
+	IsPlayerSpell = nil
+	ns.knownByName = nil
+	mockSpec = "Arms"
+	level = 15
+	function UnitClass() return "Warrior", "WARRIOR" end
+	print("  shaman ok")
+end
 
 ------------------------------------------------------------------ paladin
 print("== paladin")
