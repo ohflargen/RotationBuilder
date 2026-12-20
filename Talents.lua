@@ -173,7 +173,17 @@ function T.Plan(tree)
 	local _, class = UnitClass("player")
 	local plans = ns.TalentPlans and ns.TalentPlans[class or ""]
 	if not plans or #plans == 0 then return nil end
-	local spec = Norm(ns.GetSpec())
+	-- A spec forced with /rb spec: only its builds, even if some points are
+	-- elsewhere (they're listed as off the build).
+	local forced = ns.ForcedSpec and ns.ForcedSpec()
+	if forced then
+		local only = {}
+		for _, plan in ipairs(plans) do
+			if Norm(plan.specLabel or plan.spec) == Norm(forced) then only[#only + 1] = plan end
+		end
+		if #only > 0 then plans = only end
+	end
+	local spec = Norm(forced or ns.GetSpec())
 	local default = ns.Priorities and ns.Priorities.DEFAULT_SPEC and ns.Priorities.DEFAULT_SPEC[class]
 	local best, bestScore, bestOff, bestRank
 	for _, plan in ipairs(plans) do
@@ -208,7 +218,7 @@ function T.Next()
 			local level = FIRST_LEVEL + point + math.max(have - from, 0)
 			return {
 				name = t.name, rank = have + 1, target = target, level = level,
-				unspent = Unspent(tree, apiUnspent), offPlan = offPlan, source = source, plan = plan.label,
+				unspent = Unspent(tree, apiUnspent), offPlan = offPlan, source = source, plan = plan.label, spec = plan.specLabel or plan.spec,
 			}
 		end
 		point = point + (target - from)
@@ -305,6 +315,7 @@ function T.PathReport(want)
 	else
 		plan, offPlan = T.Plan(tree or {})
 		why = tree and (offPlan and "closest to your points" or "fits your points") or "your spec"
+		if ns.ForcedSpec and ns.ForcedSpec() then why = ns.ForcedSpec() .. " set with /rb spec, " .. why end
 	end
 	local level = UnitLevel("player") or 0
 
@@ -457,7 +468,7 @@ function T.NoteText()
 	if n.offPlan then
 		return tf and ("|cff999999Not following the " .. n.source .. "|r") or nil
 	end
-	local what = string.format("|cffffd100%s|r %d/%d", n.name, n.rank, n.target)
+	local what = string.format("|cffffd100%s|r %d/%d |cff999999(%s)|r", n.name, n.rank, n.target, n.spec or "?")
 	if n.unspent > 0 then return "Talent point: " .. what end
 	if tf then return string.format("Next talent (level %d): %s", n.level, what) end
 	return nil

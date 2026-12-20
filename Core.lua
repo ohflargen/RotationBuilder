@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.29.2"
+ns.VERSION = "0.30.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -123,26 +123,49 @@ end
 ns.WEAPON_SPEC = {
 	PALADIN = { shield = "Protection", twohand = "Retribution" },
 }
-ns.SPEC_CHOICES = { weapon = true, talents = true, Protection = true, Retribution = true }
-
--- This character's setting: "weapon" (default), "talents", or a spec name.
-function ns.SpecSetting()
-	local s = ns.db and ns.db.specBy and ns.db.specBy[ns.CharKey()]
-	return ns.SPEC_CHOICES[s or ""] and s or "weapon"
+-- The specs of a class ("Elemental", "Enhancement", "Restoration"), from its
+-- talent builds (TalentPlans.lua) and WEAPON_SPEC.
+function ns.ClassSpecs(class)
+	if not class then class = select(2, UnitClass("player")) end
+	local out, seen = {}, {}
+	local function add(s) if s and not seen[s] then seen[s] = true; out[#out + 1] = s end end
+	for _, p in ipairs(ns.TalentPlans and ns.TalentPlans[class or ""] or {}) do add(p.specLabel) end
+	for _, kind in ipairs({ "shield", "twohand" }) do add((ns.WEAPON_SPEC[class or ""] or {})[kind]) end
+	return out
 end
 
--- The spec rotations and the watch row are picked for. Your talent spec,
--- except for a class in WEAPON_SPEC: there your weapon decides (or what you
--- set with /rb spec). The second value says why, for messages.
+-- This character's setting: "weapon" (the default for a class in
+-- WEAPON_SPEC), "talents" (everyone else's default), or a spec name forced
+-- with /rb spec.
+function ns.SpecSetting()
+	local _, class = UnitClass("player")
+	local s = ns.db and ns.db.specBy and ns.db.specBy[ns.CharKey()]
+	if s == "talents" then return s end
+	if s == "weapon" and ns.WEAPON_SPEC[class or ""] then return s end
+	for _, name in ipairs(s and ns.ClassSpecs(class) or {}) do
+		if name == s then return s end
+	end
+	return ns.WEAPON_SPEC[class or ""] and "weapon" or "talents"
+end
+
+-- The spec set with /rb spec, or nil when talents (or the weapon) decide.
+function ns.ForcedSpec()
+	local s = ns.SpecSetting()
+	if s ~= "weapon" and s ~= "talents" then return s end
+end
+
+-- The spec rotations, the watch row and the talent build are picked for.
+-- A spec set with /rb spec wins; then, for a class in WEAPON_SPEC, the
+-- weapon; else your talents. The second value says why, for messages.
 function ns.PlaySpec()
+	local forced = ns.ForcedSpec()
+	if forced then return forced, "set" end
 	local _, class = UnitClass("player")
 	local map = ns.WEAPON_SPEC[class or ""]
-	if not map then return ns.GetSpec(), "talents" end
-	local s = ns.SpecSetting()
-	if s == "talents" then return ns.GetSpec(), "talents" end
-	if s ~= "weapon" then return s, "set" end
-	local kind = ns.WeaponKind()
-	if map[kind] then return map[kind], kind end
+	if map and ns.SpecSetting() == "weapon" then
+		local kind = ns.WeaponKind()
+		if map[kind] then return map[kind], kind end
+	end
 	return ns.GetSpec(), "talents"
 end
 
@@ -307,7 +330,7 @@ local HELP = {
 	"|cffffff00/rb look [classic|minimal|conveyor|compact]|r - how the tracker looks (the mode stays). Conveyor: the spell to press in the middle, the next ones on the right, your last casts on the left",
 	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
 	"|cffffff00/rb reset|r - restart the tracker at step 1",
-	"|cffffff00/rb spec [weapon|talents|prot|ret]|r - paladins: pick rotations by weapon (shield = Protection, two-hander = Retribution; the default), by talents, or always one spec",
+	"|cffffff00/rb spec [name|talents|weapon]|r - force the spec rotations and the talent build are picked for (/rb spec enhancement), or go by your talent points (/rb spec talents, the default). Paladins: /rb spec weapon (the default there) picks by weapon: shield = Protection, two-hander = Retribution",
 	"|cffffff00/rb use <profile>|r - make a profile active (turns off auto-switch)",
 	"|cffffff00/rb auto|r - toggle auto-switching profiles by level",
 	"|cffffff00/rb scale <0.5-2>|r - size of the on-screen tracker",
@@ -352,20 +375,32 @@ local function HandleSlash(msg)
 			or "|cffffd100step-by-step|r (your active profile)", "- the look stays", ns.db.hud.style or "classic")
 		if ns.ProfilesUI and ns.ProfilesUI.Refresh then ns.ProfilesUI.Refresh() end
 	elseif cmd == "spec" then
-		local w = rest:lower()
-		local pick = (w == "weapon" or w == "auto") and "weapon" or (w == "talents" or w == "talent") and "talents"
-			or (w:find("^prot") or w == "tank") and "Protection" or (w:find("^ret") or w == "dps") and "Retribution" or nil
+		local w = rest:lower():gsub("^%s+", ""):gsub("%s+$", "")
 		local _, class = UnitClass("player")
-		if not ns.WEAPON_SPEC[class or ""] then
-			ns.Print("Rotations follow your talent spec:", ns.GetSpec())
-		else
-			if pick then ns.db.specBy[ns.CharKey()] = pick end
-			ns.Print("Rotations are picked for", ns.PlaySpecText())
-			if not pick then
-				ns.Print("|cffffff00/rb spec weapon|r (shield = Protection, two-hander = Retribution), |cffffff00/rb spec talents|r, |cffffff00/rb spec prot|r or |cffffff00/rb spec ret|r")
+		local byWeapon = ns.WEAPON_SPEC[class or ""] ~= nil
+		local specs = ns.ClassSpecs(class)
+		local pick
+		if w == "weapon" or w == "auto" then pick = byWeapon and "weapon" or "talents"
+		elseif w == "talents" or w == "talent" then pick = "talents"
+		elseif class == "PALADIN" and w == "tank" then pick = "Protection"
+		elseif class == "PALADIN" and w == "dps" then pick = "Retribution"
+		elseif w ~= "" then
+			for _, name in ipairs(specs) do
+				if name:lower():sub(1, #w) == w then pick = name; break end
 			end
-			ns.Tracker.Refresh(true)
 		end
+		if w ~= "" and not pick then ns.Print("No spec called", w .. ". Yours:", table.concat(specs, ", ")) end
+		if pick then ns.db.specBy[ns.CharKey()] = pick end
+		ns.Print("Rotations and the talent build are picked for", ns.PlaySpecText())
+		if not pick then
+			local lower = {}
+			for _, name in ipairs(specs) do lower[#lower + 1] = "|cffffff00/rb spec " .. name:lower() .. "|r" end
+			ns.Print(table.concat(lower, ", ") .. " forces one;"
+				.. (byWeapon and " |cffffff00/rb spec weapon|r (shield = Protection, two-hander = Retribution);" or "")
+				.. " |cffffff00/rb spec talents|r goes by your points.")
+		end
+		ns.Tracker.Refresh(true)
+		if ns.Talents and ns.Talents.Update then ns.Talents.Update() end
 	elseif cmd == "survival" or cmd == "survive" then
 		local s, w = ns.Survival.Settings(), rest:lower()
 		local n = tonumber(w)

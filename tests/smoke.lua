@@ -1685,6 +1685,33 @@ do
 	-- nothing spent: the leveling build of your spec, not a finished one
 	ranks = {}
 	assert(TL.Next().plan ~= "Full Throttle Group Healer" and TL.Plan({}).leveling, "fresh character: leveling build")
+	-- a shaman with 5 points in Concussion (Elemental) who wants Enhancement:
+	-- /rb spec enhancement forces it, and the points still fit an
+	-- Enhancement build (Standard Endgame PvE takes Concussion 5)
+	UnitClass = function() return "Shaman", "SHAMAN" end
+	tabs = {
+		{ "Convection", "Concussion", "Call of Flame", "Elemental Focus", "Lightning Mastery" },
+		{ "Thundering Strikes", "Ancestral Knowledge", "Mental Dexterity", "Elemental Weapons", "Shamanistic Focus", "Flurry" },
+		{ "Tidal Focus" },
+	}
+	ranks = {}
+	UnitCharacterPoints = function() return 1 end
+	set("Concussion", 5)
+	assert(TL.Next().spec == "Elemental", "Concussion points: Elemental build")
+	assert(TL.NoteText():find("%(Elemental%)"), "the note names the spec: " .. TL.NoteText())
+	local oldSpecBy = ns.db.specBy[ns.CharKey()]
+	SlashCmdList.ROTATIONBUILDER("spec enh")
+	assert(ns.ForcedSpec() == "Enhancement" and ns.PlaySpec() == "Enhancement", "/rb spec enh forces Enhancement")
+	n = TL.Next()
+	assert(n.spec == "Enhancement" and not n.offPlan and n.name == "Thundering Strikes",
+		"forced: Enhancement build that keeps Concussion, got " .. tostring(n.plan) .. " " .. tostring(n.name))
+	assert(TL.NoteText():find("Thundering Strikes.*%(Enhancement%)"), TL.NoteText())
+	assert(has(TL.PathReport(), "Enhancement set with /rb spec"), "path says it's forced")
+	SlashCmdList.ROTATIONBUILDER("spec nonsense")
+	assert(ns.ForcedSpec() == "Enhancement", "unknown spec name changes nothing")
+	SlashCmdList.ROTATIONBUILDER("spec talents")
+	assert(ns.ForcedSpec() == nil and TL.Next().spec == "Elemental", "/rb spec talents: back to the points")
+	ns.db.specBy[ns.CharKey()] = oldSpecBy
 	GetNumTalentTabs, GetNumTalents, GetTalentInfo, UnitCharacterPoints = nil, nil, nil, nil
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  talent reminder ok")
