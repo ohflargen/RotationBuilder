@@ -318,9 +318,11 @@ local function Uninterruptible(unit)
 	for _, fn in ipairs({ UnitCastingInfo, UnitChannelInfo }) do
 		if fn then
 			local r = { pcall(fn, unit) }
-			if r[1] and r[2] then
+			-- (r[2], the name, and the flag can be secret: compare with nil, never test them)
+			if r[1] and r[2] ~= nil then
 				-- casting: 9th value, channelling: 8th (classic-style returns)
-				local v = fn == UnitCastingInfo and r[9] or r[8]
+				local v
+				if fn == UnitCastingInfo then v = r[9] else v = r[8] end
 				local ends = R(r[6]) and type(r[6]) == "number" and r[6] / 1000 or nil
 				if R(v) and type(v) == "boolean" then return v, r[2], ends end
 				return nil, r[2], ends
