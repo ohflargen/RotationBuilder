@@ -441,6 +441,49 @@ P.SHAMAN = {
 	},
 }
 
+-- Priest: RotationBuilder's own Smite leveling (Holy and Discipline), from
+-- Forever's tooltips (/rb dump, 2026-12-23), the step-by-step version of the
+-- holy list in Priorities.lua. Shadow Word: Pain is skipped while it ticks,
+-- and Mind Blast and Penance while they recharge, so they sit in the loop.
+-- Power in Light (talent) makes Smite hit 15% harder while your Shadow Word:
+-- Pain or Holy Fire is on the target.
+local SMITE, SW_PAIN, MIND_BLAST, HOLY_FIRE = 585, 589, 8092, 14914
+local DEVOURING_PLAGUE, PENANCE = 2944, 402174
+local PR_NOTE = " Inner Fire is in the small row above the rotation: it lights up when it's missing."
+	.. " Power Word: Shield yourself when a mob reaches you: no pushback on your casts while it holds."
+	.. " Low on mana: wand (Shoot) instead of Smite, or Dark Sacrifice if your health is high."
+
+P.PRIEST = {
+	{
+		name = "Smite", minLevel = 1,
+		spells = { SMITE }, loopFrom = 1,
+		notes = "Smite until it dies." .. PR_NOTE,
+	},
+	{
+		name = "Pain & Smite", minLevel = 4,
+		spells = { SW_PAIN, SMITE }, loopFrom = 1,
+		notes = "Shadow Word: Pain first (skipped while it ticks), then Smite." .. PR_NOTE,
+	},
+	{
+		name = "Pain, Mind Blast, Smite", minLevel = 10,
+		spells = { MIND_BLAST, SW_PAIN, MIND_BLAST, SMITE }, loopFrom = 2,
+		optional = { MIND_BLAST },
+		notes = "Pull with Mind Blast, Shadow Word: Pain, then Mind Blast whenever it's ready and Smite in between." .. PR_NOTE,
+	},
+	{
+		name = "Holy Fire & Smite", minLevel = 20,
+		spells = { HOLY_FIRE, SW_PAIN, MIND_BLAST, DEVOURING_PLAGUE, SMITE }, loopFrom = 2,
+		optional = { HOLY_FIRE, MIND_BLAST, DEVOURING_PLAGUE },
+		notes = "Pull with Holy Fire (a big hit, then a burn), Shadow Word: Pain, Mind Blast on cooldown, Devouring Plague on longer fights (it heals you), Smite in between. Power in Light (talent) makes Smite hit harder while Pain or Holy Fire is on the target." .. PR_NOTE,
+	},
+	{
+		name = "Holy: Penance", minLevel = 47, spec = "Holy",
+		spells = { HOLY_FIRE, SW_PAIN, PENANCE, MIND_BLAST, DEVOURING_PLAGUE, SMITE }, loopFrom = 2,
+		optional = { DEVOURING_PLAGUE },
+		notes = "Holy Fire to pull, Shadow Word: Pain, then Penance (talent) and Mind Blast on cooldown, Smite in between. Penance can heal you too: cast it on yourself in a bad fight." .. PR_NOTE,
+	},
+}
+
 -- { id, ... } -> { [id] = true } for a preset's optional steps.
 local function OptionalSet(def)
 	if not def.optional then return nil end

@@ -633,6 +633,26 @@ assert(ns.Profiles.ActiveName() == "BM: Bestial Wrath")
 assert(#ns.Profiles.MissingSpells(ns.Profiles.Get("BM: Bestial Wrath")) == 0)
 -- Icy Veins: Multi-Shot is for cleave/AoE, so it's an area spell (2+ enemies)
 assert(ns.Enemies.IsAoe(2643) and ns.Enemies.IsAoe(25294), "Multi-Shot is an area spell")
+-- priest: Smite presets; an empty rotation you made never wins auto-switch
+function UnitClass() return "Priest", "PRIEST" end
+for id, n in pairs({ [585] = "Smite", [589] = "Shadow Word: Pain", [8092] = "Mind Blast", [14914] = "Holy Fire",
+	[2944] = "Devouring Plague", [402174] = "Penance" }) do
+	names[id] = n
+end
+ns.Profiles.Create("Level 22 Healer", {})
+ns.Profiles.Get("Level 22 Healer").minLevel = 22
+local pa = ns.Presets.Install()
+assert(pa == 5, "5 priest presets, got " .. tostring(pa))
+ns.knownByName = nil
+for _, id in ipairs({ 585, 589, 8092, 14914, 2944 }) do hunterKnows[id] = true end
+mockSpec = "Holy"
+level = 27
+assert(ns.Profiles.ActiveName() == "Holy Fire & Smite", "priest 27: Holy Fire & Smite, not the empty one, got "
+	.. tostring(ns.Profiles.ActiveName()))
+level = 50
+assert(ns.Profiles.ActiveName() == "Holy Fire & Smite", "no Penance yet: stays")
+hunterKnows[402174] = true
+assert(ns.Profiles.ActiveName() == "Holy: Penance", "Penance learned: Holy: Penance")
 IsPlayerSpell = nil
 ns.knownByName = nil
 mockSpec = "Arms"

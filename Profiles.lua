@@ -113,7 +113,9 @@ function P.ForLevel(level)
 	local best, bestKey
 	for name, prof in pairs(Store()) do
 		local m = prof.minLevel
-		local usable = (prof.spec == nil or prof.spec == spec) and #P.MissingSpells(prof) == 0
+		-- (an empty rotation, one you made and never filled in, is never picked)
+		local usable = (prof.spec == nil or prof.spec == spec) and #(prof.spells or {}) > 0
+			and #P.MissingSpells(prof) == 0
 		if m and m <= level and usable then
 			local key = { m, prof.spec and 1 or 0, prof.items and 1 or 0 }
 			local better = not bestKey
