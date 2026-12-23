@@ -139,7 +139,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "Talents.lua", "TalentOverlay.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "TalentPicks.lua", "Talents.lua", "TalentOverlay.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -1712,6 +1712,31 @@ do
 	SlashCmdList.ROTATIONBUILDER("spec talents")
 	assert(ns.ForcedSpec() == nil and TL.Next().spec == "Elemental", "/rb spec talents: back to the points")
 	ns.db.specBy[ns.CharKey()] = oldSpecBy
+	-- a Beast Mastery hunter: RotationBuilder's own build wins over Icy Veins'
+	UnitClass = function() return "Hunter", "HUNTER" end
+	tabs = {
+		{ "Deadly Aspects", "Endurance Training", "Focused Fire", "Improved Revive Pet", "Pathfinding",
+			"Bestial Swiftness", "Unleashed Fury", "Ferocity", "Summon Hawk", "Intimidation",
+			"Bestial Discipline", "Frenzy", "Bestial Wrath" },
+		{ "Lethal Attacks", "Careful Aim", "Improved Stings", "Rapid Killing", "Mortal Shots" },
+		{ "Improved Tracking" },
+	}
+	ranks = {}
+	assert(ns.TalentPlans.HUNTER[1].pick, "the pick goes first")
+	set("Deadly Aspects", 5); set("Focused Fire", 2)
+	n = TL.Next()
+	assert(n.name == "Endurance Training" and n.target == 3 and n.level == 17 and not n.offPlan,
+		"both builds fit: RotationBuilder's wins, got " .. n.name .. " " .. tostring(n.source))
+	assert(n.source == "RotationBuilder's Beast Mastery leveling build", n.source)
+	set("Endurance Training", 2)
+	n = TL.Next()
+	assert(n.name == "Endurance Training" and n.rank == 3 and not n.offPlan, "Endurance Training 2 is on our build")
+	path = TL.PathReport()
+	assert(has(path, "Why not Icy Veins") and has(path, "Intimidation at 30"), "path gives the reasons")
+	assert(has(path, "Lv 30 +Intimidation"), "Intimidation at 30")
+	assert(has(path, "^    Beast Mastery.*leveling, Icy Veins"), "Icy Veins' build still offered")
+	assert(TL.PlanByName("icy bm") == nil or not TL.PlanByName("icy beast").pick, "icy finds Icy Veins' build")
+	assert(TL.PlanByName("beast").pick, "the spec name finds ours")
 	GetNumTalentTabs, GetNumTalents, GetTalentInfo, UnitCharacterPoints = nil, nil, nil, nil
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  talent reminder ok")

@@ -8,8 +8,8 @@ local ADDON, ns = ...
 local T = {}
 ns.Talents = T
 
--- Build plans per class come from TalentPlans.lua (Icy Veins leveling builds,
--- one per spec). The one you follow is worked out from the points you have
+-- Build plans per class come from TalentPlans.lua (Icy Veins builds) and
+-- TalentPicks.lua (RotationBuilder's own, where we differ; preferred). The one you follow is worked out from the points you have
 -- already spent; with none spent, your spec (or the class default) decides.
 
 local FIRST_LEVEL = 10 -- first talent point
@@ -160,14 +160,16 @@ end
 
 -- "Icy Veins Holy leveling build", "Icy Veins Full Throttle Group Healer build (Holy)"
 function T.Source(plan)
+	if plan.pick then return "RotationBuilder's " .. plan.label .. " leveling build" end
 	if plan.leveling ~= false then return "Icy Veins " .. plan.label .. " leveling build" end
 	local name = plan.label:lower():find("build$") and plan.label or (plan.label .. " build")
 	return "Icy Veins " .. name .. " (" .. (plan.specLabel or plan.spec) .. ")"
 end
 
 -- The plan you're following: the best fit with nothing off-plan; on a tie
--- (nothing spent yet) your spec first, then leveling builds before finished
--- ones, then the class's default levelling spec.
+-- (nothing spent yet) your spec first, then RotationBuilder's own pick
+-- (TalentPicks.lua), then leveling builds before finished ones, then the
+-- class's default levelling spec.
 -- Returns plan, offPlan (true when no plan fits all your points).
 function T.Plan(tree)
 	local _, class = UnitClass("player")
@@ -188,7 +190,7 @@ function T.Plan(tree)
 	local best, bestScore, bestOff, bestRank
 	for _, plan in ipairs(plans) do
 		local score, off = Fit(tree, plan)
-		local rank = (Norm(plan.spec) == spec and 4 or 0) + (plan.leveling ~= false and 2 or 0)
+		local rank = (Norm(plan.spec) == spec and 8 or 0) + (plan.pick and 4 or 0) + (plan.leveling ~= false and 2 or 0)
 			+ (plan.spec == default and 1 or 0)
 		local better
 		if not best then better = true
@@ -278,7 +280,9 @@ function T.PlanByName(want)
 	local words = Words(want)
 	for _, fuzzy in ipairs({ false, true }) do
 		for _, plan in ipairs(plans) do
-			local have = Words((plan.specLabel or plan.spec) .. " " .. plan.label)
+			-- ("icy" finds Icy Veins' build where RotationBuilder has its own pick)
+			local have = Words((plan.specLabel or plan.spec) .. " " .. plan.label
+				.. (plan.pick and " rotationbuilder" or " icy veins"))
 			local all = true
 			for _, wd in ipairs(words) do
 				if not WordMatch(wd, have, fuzzy) then all = false; break end
@@ -321,7 +325,10 @@ function T.PathReport(want)
 
 	add(C_HEAD .. "Talent path: " .. plan.label .. C_END)
 	add(C_DIM .. T.Source(plan) .. ", " .. why .. ". One point a level from 10 to 60; you are level " .. level .. "." .. C_END)
-	if plan.order == "rotationbuilder" then
+	if plan.pick then
+		add(C_DIM .. "Why not Icy Veins' build:" .. C_END)
+		for _, w in ipairs(plan.why or {}) do add(C_DIM .. "  - " .. w .. C_END) end
+	elseif plan.order == "rotationbuilder" then
 		add(C_DIM .. "Icy Veins gives only the finished build; this order is RotationBuilder's: the main tree first, row by row, so its deep talents come as early as the tree allows, then the rest." .. C_END)
 	end
 	if not tree then
@@ -397,7 +404,9 @@ function T.PathReport(want)
 		add(C_HEAD .. "Other builds" .. C_END .. C_DIM .. " (/rb talents path <name>, a few words are enough):" .. C_END)
 		for _, p in ipairs(plans) do
 			if p ~= plan then
-				add("    " .. p.label .. C_DIM .. (p.leveling ~= false and "  leveling" or ("  " .. (p.specLabel or p.spec))) .. C_END)
+				local kind = p.pick and "  leveling, RotationBuilder's"
+					or (p.leveling ~= false and "  leveling, Icy Veins" or ("  " .. (p.specLabel or p.spec)))
+				add("    " .. p.label .. C_DIM .. kind .. C_END)
 			end
 		end
 	end
