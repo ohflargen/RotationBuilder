@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.31.0"
+ns.VERSION = "0.32.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -347,6 +347,7 @@ local HELP = {
 	"|cffffff00/rb last|r - detailed report of your last pull",
 	"|cffffff00/rb status|r - which data sources this client allows",
 	"|cffffff00/rb dmdump|r - show raw data from Blizzard's damage meter (for troubleshooting)",
+	"|cffffff00/rb dump|r - save this character's talents and spells with their tooltip text, for reviewing builds and rotations",
 	"|cffffff00/rb min <seconds>|r - ignore pulls shorter than this",
 	"|cffffff00/rb announce|r - toggle the after-pull summary line",
 	"|cffffff00/rb clear|r - delete this character's recorded pulls",
@@ -599,6 +600,8 @@ local function HandleSlash(msg)
 		ns.UI.Show(ns.StatusReport())
 	elseif cmd == "dmdump" then
 		ns.UI.Show(ns.Recorder.DumpReport())
+	elseif cmd == "dump" then
+		ns.Dump.Run()
 	elseif cmd == "min" then
 		local n = tonumber(rest)
 		if n and n >= 0 then

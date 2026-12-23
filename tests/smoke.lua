@@ -139,7 +139,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "TalentPicks.lua", "Talents.lua", "TalentOverlay.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "TalentPicks.lua", "Talents.lua", "TalentOverlay.lua", "Dump.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -1820,6 +1820,23 @@ do
 	holder.GetChildren = function() return CreateFrame("Button") end
 	assert(find(TO.ProbeReport(), "No talent icons recognised"), "probe with no matches")
 	TL.Debug() -- doesn't error
+	-- /rb dump: every talent with its tooltip text, saved per character
+	local oldDesc = C_Spell.GetSpellDescription
+	C_Spell.GetSpellDescription = function(id) return id == 9001 and "Reduces the chance..." or nil end
+	C_TooltipInfo = { GetTraitEntry = function(e, r)
+		if e == 1020 then return { lines = { { leftText = "Improved Corruption" }, { leftText = "Rank " .. r .. "/5" } } } end
+	end }
+	RotationBuilderDump = nil
+	SlashCmdList.ROTATIONBUILDER("dump")
+	local rec = RotationBuilderDump[ns.CharKey()]
+	assert(rec and rec.class == "WARLOCK" and #rec.talents == 3, "dump: 3 talents")
+	local byName = {}
+	for _, t in ipairs(rec.talents) do byName[t.name] = t end
+	assert(byName.Suppression.desc == "Reduces the chance...", "dump: talent text from the spell")
+	assert(byName["Improved Corruption"].lines[2] == "Rank 2/5" and byName["Improved Corruption"].nextLines[2] == "Rank 3/5",
+		"dump: tooltip lines at this rank and the next")
+	assert(find(ns.Dump.Report(rec), "3 talents %(1 taken%)"), "dump report")
+	C_Spell.GetSpellDescription, C_TooltipInfo = oldDesc, nil
 	PlayerSpellsFrame:Hide()
 	assert(TL.NoteText() == nil, "no point, window closed: hidden")
 	C_ClassTalents, C_Traits, PlayerSpellsFrame = nil, nil, nil
