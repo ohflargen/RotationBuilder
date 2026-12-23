@@ -158,6 +158,23 @@ local function Fit(tree, plan)
 	return score, off
 end
 
+-- The spec your spent points fit best ("Holy"), or nil with none spent.
+-- For when the game's own spec answer is no use (Forever can answer with
+-- the class name). Doesn't ask ns.GetSpec, so GetSpec can call it.
+function T.SpecFromPoints()
+	local tree = T.ReadTree()
+	if not tree then return nil end
+	local _, class = UnitClass("player")
+	local best, bestScore, bestOff
+	for _, plan in ipairs(ns.TalentPlans and ns.TalentPlans[class or ""] or {}) do
+		local score, off = Fit(tree, plan)
+		if score > 0 and (not best or (off ~= bestOff and not off) or (off == bestOff and score > bestScore)) then
+			best, bestScore, bestOff = plan, score, off
+		end
+	end
+	return best and (best.specLabel or best.spec) or nil
+end
+
 -- "Icy Veins Holy leveling build", "Icy Veins Full Throttle Group Healer build (Holy)"
 function T.Source(plan)
 	if plan.pick then return "RotationBuilder's " .. plan.label .. " leveling build" end

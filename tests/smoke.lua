@@ -1690,6 +1690,19 @@ do
 	GetTalentInfo = function(t, i) local n = tabs[t][i]; return n, "icon", 1, 1, ranks[n] or 0, 5 end
 	UnitCharacterPoints = function() return 0 end
 	set("Divine Fury", 5); set("Holy Specialization", 3); set("Twin Disciplines", 5); set("Improved Renew", 3)
+	-- these points fit RotationBuilder's Holy build too: it wins
+	n = TL.Next()
+	assert(n and not n.offPlan and n.source == "RotationBuilder's Holy leveling build" and n.name == "Holy Specialization",
+		"Smite priest points: our Holy build, got " .. tostring(n and n.source))
+	local oldSpecInfo = C_SpecializationInfo.GetSpecializationInfo
+	C_SpecializationInfo.GetSpecializationInfo = function() return 1, "Priest" end -- (what Forever said for Scabs)
+	assert(ns.GetSpec() == "Holy", "the class name is no spec: the points decide, got " .. tostring(ns.GetSpec()))
+	C_SpecializationInfo.GetSpecializationInfo = oldSpecInfo
+	local PR = ns.Priorities
+	assert(PR.For("PRIEST", "Holy") == PR.PRIEST.holy and PR.For("PRIEST", "Discipline") == PR.PRIEST.holy
+		and PR.For("PRIEST", "Shadow") == PR.PRIEST.shadow, "Holy and Discipline: the Smite list; Shadow its own")
+	-- Inspiration is only in Icy Veins' healer build
+	set("Inspiration", 1)
 	n = TL.Next()
 	assert(n and not n.offPlan and n.plan == "Full Throttle Group Healer" and n.name == "Holy Specialization" and n.rank == 4,
 		"healer points pick the healer build, got " .. tostring(n and n.plan) .. " " .. tostring(n and n.name))

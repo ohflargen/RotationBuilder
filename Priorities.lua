@@ -127,7 +127,7 @@ P.DEFAULT_SPEC = {
 	PALADIN = "retribution", DRUID = "balance",
 }
 P.SPEC_ALIAS = {
-	PRIEST = { holy = "shadow", discipline = "shadow" },
+	PRIEST = { discipline = "holy" },
 	SHAMAN = { restoration = "elemental" },
 	PALADIN = { holy = "retribution" },
 	DRUID = { restoration = "balance" },
@@ -319,9 +319,28 @@ P.HUNTER = {
 }
 
 ---------------------------------------------------------------------------
--- PRIEST (Holy/Discipline use the Shadow list while levelling solo)
+-- PRIEST (Holy and Discipline level as Smite priests: the holy list)
 ---------------------------------------------------------------------------
 P.PRIEST = {
+	-- RotationBuilder's own, from Forever's tooltips (/rb dump, 2026-12-23).
+	-- Power in Light makes Smite and Penance hit 15% harder on a target with
+	-- your Holy Fire or Shadow Word: Pain, so one of those stays up and Smite
+	-- does the rest. Shadow spells a Holy priest has anyway (Mind Blast,
+	-- Devouring Plague) fill the gaps; the wand and Dark Sacrifice cover
+	-- mana.
+	holy = {
+		{ id = 10952, w = 91, kind = "buff", ooc = true, dur = 600, note = "Inner Fire." },
+		{ id = 15261, w = 95, opener = true, note = "Holy Fire to pull: a big hit, and its burn switches Power in Light on." },
+		{ id = 10894, w = 86, kind = "dot", dur = 18, note = "Shadow Word: Pain: keep it up (it also switches Power in Light on)." },
+		{ id = 15261, w = 75, kind = "dot", dur = 10, note = "Holy Fire again once its burn has ended." },
+		{ id = 19280, w = 70, kind = "dot", dur = 24, note = "Devouring Plague on longer fights: its damage heals you." },
+		{ id = 402174, w = 68, note = "Penance on cooldown (talent): damage, or a heal on yourself in trouble." },
+		{ id = 10947, w = 64, note = "Mind Blast on cooldown." },
+		{ id = 1277324, w = 50, manaBelow = 25, healthAbove = 80,
+			note = "Dark Sacrifice only when low on mana with health to spare: it costs health." },
+		{ id = 5019, w = 35, manaBelow = 30, note = "Wand while mana is low; back to Smite once it recovers." },
+		{ id = 10934, w = 30, note = "Smite: the filler." },
+	},
 	shadow = {
 		{ id = 15473, w = 97, kind = "buff", ooc = true, dur = 3600, note = "Shadowform." },
 		{ id = 10952, w = 91, kind = "buff", ooc = true, dur = 600, note = "Inner Fire." },

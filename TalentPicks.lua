@@ -32,6 +32,26 @@ local PICKS = {
 				{ "Careful Aim", 5 }, { "Rapid Killing", 2 }, { "Improved Stings", 1 },
 			} },
 	},
+	PRIEST = {
+		-- (from Forever's tooltips, /rb dump of a level 27 Holy priest, 2026-12-23)
+		{ spec = "holy", label = "Holy", specLabel = "Holy", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"A Smite priest: Holy and Discipline talents that make Smite hit hard and cheap, and still heal well in a group. Icy Veins' Holy leveling build starts in Shadow (Spirit Tap, Wand Specialization) and only becomes Holy later.",
+				"Power in Light 5 early: Smite hits 15% harder on a target with your Holy Fire or Shadow Word: Pain, and the rotation keeps one of them up.",
+				"Divine Fury 5 (Smite 0.5 sec faster), Searing Light 2 (+10% Holy damage), Mental Agility 3 and Meditation 3 (mana).",
+				"Twilight Focus and Holy Reach also open the deeper Holy rows; Twilight Focus keeps Smite from being pushed back while a mob hits you.",
+				"Penance at 47: a Discipline talent, but the best spell you get either way: damage, or a heal when you're in trouble.",
+			},
+			steps = {
+				{ "Holy Specialization", 5 }, { "Divine Fury", 5 }, { "Power in Light", 5 },
+				{ "Twin Disciplines", 5 }, { "Mental Agility", 3 }, { "Improved Renew", 3 },
+				{ "Twilight Focus", 2 }, { "Searing Light", 2 }, { "Meditation", 3 },
+				{ "Mental Strength", 4 }, { "Penance", 1 }, { "Twilight Focus", 3 }, { "Holy Reach", 2 },
+				{ "Spiritual Guidance", 5 }, { "Mental Strength", 5 }, { "Spiritual Healing", 3 },
+				{ "Inner Focus", 1 },
+			} },
+	},
 }
 
 ns.TalentPlans = ns.TalentPlans or {}

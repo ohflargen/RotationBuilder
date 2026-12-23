@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.33.0"
+ns.VERSION = "0.34.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -58,23 +58,31 @@ function ns.SpellName(id)
 	return name
 end
 
--- Returns the current spec name, trying modern and classic-style APIs.
+-- Returns the current spec name, trying modern and classic-style APIs, then
+-- the talent build your points fit. Forever can answer with the class name
+-- ("Priest", one talent tree for the whole class): that's no spec.
 function ns.GetSpec()
+	local className = UnitClass("player")
+	local function Spec(name)
+		if type(name) == "string" and name ~= "" and name ~= className then return name end
+	end
 	local ok, result = pcall(function()
 		if C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
 			local idx = C_SpecializationInfo.GetSpecialization()
 			if idx and idx > 0 and C_SpecializationInfo.GetSpecializationInfo then
 				local _, name = C_SpecializationInfo.GetSpecializationInfo(idx)
-				if name then return name end
+				if Spec(name) then return name end
 			end
 		end
 		if GetSpecialization and GetSpecializationInfo then
 			local idx = GetSpecialization()
 			if idx and idx > 0 then
 				local _, name = GetSpecializationInfo(idx)
-				if name then return name end
+				if Spec(name) then return name end
 			end
 		end
+		local fromPoints = ns.Talents and ns.Talents.SpecFromPoints and ns.Talents.SpecFromPoints()
+		if fromPoints then return fromPoints end
 		if GetTalentTabInfo then
 			local bestName, bestPts = nil, 0
 			local n = GetNumTalentTabs and GetNumTalentTabs() or 3
@@ -90,7 +98,7 @@ function ns.GetSpec()
 					bestName, bestPts = name, pts
 				end
 			end
-			if bestName then return bestName end
+			if Spec(bestName) then return bestName end
 		end
 		return nil
 	end)
