@@ -13,10 +13,13 @@ local PICKS = {
 	HUNTER = {
 		{ spec = "beast-mastery", label = "Beast Mastery", specLabel = "Beast Mastery", leveling = true,
 			pick = true, order = "rotationbuilder", points = 51,
+			-- (from Forever's own tooltips, /rb dump of a level 26 hunter, 2026-12-23)
 			why = {
 				"Intimidation at 30, not 36: it comes the moment row 5 opens, ahead of Bestial Discipline and the last Ferocity points.",
-				"Endurance Training 3 instead of Improved Revive Pet and Pathfinding: while leveling your pet tanks, so pet health beats faster revives and a faster Cheetah.",
-				"Bestial Wrath at 40, then the same Marksmanship finish as Icy Veins' PvE build.",
+				"Endurance Training 3 (+9% pet health and armor) instead of Improved Revive Pet and Pathfinding: row 3 needs 3 points beyond Deadly Aspects and Focused Fire, and while leveling your pet tanks, so its health beats a faster revive or Cheetah.",
+				"Frenzy 5, not 3-4: it feeds on the pet crits Ferocity buys.",
+				"After Bestial Wrath, for leveling: Spirit Bond 2 (you and your pet regain 2% health every 10 sec, less eating and Mend Pet) and Improved Tracking 5 (+5% damage to the creature type you track, always on while questing).",
+				"For dungeons and raids at 60, swap Spirit Bond, Improved Tracking and Improved Stings for Mortal Shots 5 and Improved Stings 3 (Icy Veins' PvE build: /rb talents path pve).",
 			},
 			steps = {
 				-- 10-40: Beast Mastery to Bestial Wrath (31 points)
@@ -24,9 +27,9 @@ local PICKS = {
 				{ "Bestial Swiftness", 1 }, { "Unleashed Fury", 4 }, { "Summon Hawk", 1 },
 				{ "Unleashed Fury", 5 }, { "Ferocity", 3 }, { "Intimidation", 1 },
 				{ "Bestial Discipline", 2 }, { "Ferocity", 5 }, { "Frenzy", 5 }, { "Bestial Wrath", 1 },
-				-- 41-60: Marksmanship (20 points)
-				{ "Lethal Attacks", 5 }, { "Careful Aim", 5 }, { "Improved Stings", 3 },
-				{ "Rapid Killing", 2 }, { "Mortal Shots", 5 },
+				-- 41-60: leveling extras (20 points)
+				{ "Spirit Bond", 2 }, { "Improved Tracking", 5 }, { "Lethal Attacks", 5 },
+				{ "Careful Aim", 5 }, { "Rapid Killing", 2 }, { "Improved Stings", 1 },
 			} },
 	},
 }
