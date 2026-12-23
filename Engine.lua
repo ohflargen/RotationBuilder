@@ -423,6 +423,14 @@ local function Evaluate(st, ctx)
 		-- fall through; pure openers (Charge, Garrote) wait for next pull.
 		if not e.kind then return no("opener: next pull") end
 	end
+	-- Only while your target is hitting you, not your pet (Intimidation).
+	-- Unknown (hidden) counts as no.
+	if e.onMe and ctx.onMe ~= true then return no("your target isn't on you") end
+	-- A summon with a limit (Summon Hawk: 2 out for 18 sec): wait for one to end.
+	if e.maxActive and ns.Tracker and ns.Tracker.RecentCasts then
+		local n, ends = ns.Tracker.RecentCasts(st.name, e.dur or 0)
+		if n >= e.maxActive then return no(n .. " already out", ends - GetTime()) end
+	end
 	if e.creature then
 		local ct = ctx.creature
 		local match = false
@@ -550,6 +558,9 @@ function E.Update()
 		-- Mongoose Bite / Wing Clip, Auto Shot in range, interact distance
 		-- (Tracker.InMelee). true / false / nil: false must stay false.
 		if ns.Tracker and ns.Tracker.InMelee then ctx.melee = ns.Tracker.InMelee() end
+		-- Is your target attacking you? true / false / nil (hidden).
+		local ok, v = pcall(UnitIsUnit, "targettarget", "player")
+		if ok and R(v) then ctx.onMe = v and true or false end
 	end
 	E.ctx = ctx
 	local ready, waiting = {}, {}

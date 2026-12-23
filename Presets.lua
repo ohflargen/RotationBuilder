@@ -300,7 +300,8 @@ P.WARLOCK = {
 -- (Hunter's Mark before the pull, pet in first, keep Serpent Sting up, Summon
 -- Hawk on cooldown keeping 2 hawks, Aimed Shot on cooldown, Arcane Shot while
 -- 2 hawks are up) and its Leveling Talent Build (Summon Hawk ~25,
--- Intimidation ~36, Bestial Wrath at 40).
+-- Intimidation ~36, Bestial Wrath at 40). RotationBuilder's own build
+-- (TalentPicks.lua) takes Intimidation at 30.
 -- Auto Shot is the filler, the way the wand is for warlocks. Cooldowns
 -- (Arcane/Multi-Shot, Rapid Fire, Bestial Wrath) are skipped while they
 -- recharge, so they can all sit in the loop.
@@ -363,7 +364,7 @@ P.HUNTER = {
 		notes = "Summon Hawk is a Beast Mastery talent: use it on cooldown and keep 2 hawks out. Arcane Shot while both hawks are up." .. RANGE_NOTE .. AOE_NOTE .. STING_NOTE .. PET_NOTE,
 	},
 	{
-		name = "BM: Intimidation", minLevel = 36, spec = "Beast Mastery",
+		name = "BM: Intimidation", minLevel = 30, spec = "Beast Mastery",
 		spells = { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, MONGOOSE_BITE, RAPTOR_STRIKE, IMMOLATION_TRAP, AUTO_SHOT },
 		old = { { ASPECT_HAWK, HUNTERS_MARK, INTIMIDATION, RAPID_FIRE, SERPENT_STING, SUMMON_HAWK, AIMED_SHOT, ARCANE_SHOT, MULTI_SHOT, AUTO_SHOT } },
 		optional = { RAPID_FIRE, AIMED_SHOT, MONGOOSE_BITE, IMMOLATION_TRAP }, loopFrom = 3,

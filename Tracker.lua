@@ -812,6 +812,30 @@ local GCD_MAX, WAIT_UNDER = 1.6, 1.0
 -- cooldown, else these classic values).
 local lastCastAt = {} -- spell name -> GetTime() of your last cast
 Tracker.lastCastAt = lastCastAt
+
+-- Your last few casts of each spell, for summons that stack up to a limit
+-- (Summon Hawk: 2 hawks, 18 sec each).
+local castLog = {} -- spell name -> { GetTime(), ... }, newest last, at most 4
+Tracker.castLog = castLog
+function Tracker.LogCast(name, at)
+	if not name then return end
+	local log = castLog[name] or {}
+	castLog[name] = log
+	log[#log + 1] = at or GetTime()
+	if #log > 4 then table.remove(log, 1) end
+end
+-- Casts of this spell in the last `dur` seconds, and when the oldest of
+-- them runs out.
+function Tracker.RecentCasts(name, dur)
+	local now, n, ends = GetTime(), 0, nil
+	for _, t in ipairs(castLog[name] or {}) do
+		if t + dur > now then
+			n = n + 1
+			ends = ends and math.min(ends, t + dur) or (t + dur)
+		end
+	end
+	return n, ends
+end
 local KNOWN_CD = { [853] = 60, [498] = 300, [633] = 3600, [20271] = 10, [1022] = 300 }
 
 local function HiddenCooldownLeft(id, name)
@@ -2158,6 +2182,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 			return
 		end
 		lastCastAt[ns.SpellName(spellID)] = GetTime()
+		Tracker.LogCast(ns.SpellName(spellID))
 		if InRotation(spellID) or (Priority() and not (ns.Watch and ns.Watch.IsWatched(spellID))) then
 			Tracker.PushHistory(spellID)
 		end

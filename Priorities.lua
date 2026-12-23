@@ -41,6 +41,9 @@ local ADDON, ns = ...
 --   boost   list of { add = N, glow = true | aura = X | creature = {...} }:
 --           extra weight while that's true. This is how procs and buffs
 --           re-order the priority mid-fight.
+--   onMe    only while your target is attacking you, not your pet
+--   maxActive / dur  a summon with a limit: skipped while you've cast it
+--           maxActive times in the last dur seconds (Summon Hawk: 2, 18)
 --   note    tooltip text
 --
 -- Long buffs listed in Watch.lua (Blessings, Auras, armors, Arcane Intellect,
@@ -263,14 +266,27 @@ local H_MARK = { id = 14325, w = 96, kind = "debuff", dur = 120, opener = true, 
 local H_STING = { id = 25295, w = 70, kind = "dot", dur = 15, note = "Serpent Sting: don't reapply until it ends." }
 local H_ASPECT = { id = L(25296, 13165), w = 90, kind = "buff", ooc = true, dur = 3600, note = "Aspect of the Hawk." }
 
+-- From Forever's tooltips (/rb dump, 2026-12-23): Summon Hawk shares its
+-- cooldown with Arcane Shot, and Multi-Shot shares one with Aimed Shot (and
+-- Strider Kick). So: a hawk while fewer than 2 are out, else Arcane Shot;
+-- Multi-Shot above Aimed Shot, which only matters in a pack (single target
+-- it's skipped, see Enemies.lua).
+local H_HAWK = { id = 1293241, w = 82, maxActive = 2, dur = 18,
+	note = "Summon Hawk while fewer than 2 hawks are out (18 sec each). Shares its cooldown with Arcane Shot." }
+local H_MULTI = { id = 25294, w = 85, note = "Multi-Shot with 2 or more enemies on you (before Aimed Shot: they share a cooldown)." }
+-- Intimidation: the pet's stun "generates high threat": the way to pull a
+-- mob back off you. Kept for that rather than spent on cooldown.
+local H_INTIM = { id = 19577, w = 97, combat = true, onMe = true,
+	note = "Intimidation when your target turns on you: the stun and its threat put it back on your pet." }
+
 P.HUNTER = {
 	["beast"] = {
-		H_ASPECT, H_MARK,
-		{ id = 1293241, w = 82, note = "On cooldown, keeping 2 hawks active." },
+		H_ASPECT, H_MARK, H_INTIM,
+		H_HAWK,
 		{ id = 20904, w = 78, note = "Aimed Shot on cooldown." },
 		H_STING,
-		{ id = 14287, w = 60, note = "Arcane Shot." },
-		{ id = 25294, w = 55, note = "Multi-Shot with 2 or more enemies on you." },
+		{ id = 14287, w = 60, note = "Arcane Shot when your hawks are out." },
+		H_MULTI,
 		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 		{ id = 14266, w = 50, melee = true, note = "Raptor Strike in melee." },
 		{ id = 14305, w = 40, melee = true, note = "Immolation Trap in melee range." },
@@ -281,7 +297,7 @@ P.HUNTER = {
 		{ id = 20904, w = 80, note = "Aimed Shot on cooldown." },
 		H_STING,
 		{ id = 14287, w = 60, note = "Arcane Shot on cooldown." },
-		{ id = 25294, w = 55, note = "Multi-Shot with 2 or more enemies on you." },
+		H_MULTI,
 		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 		{ id = 14266, w = 50, melee = true, note = "Raptor Strike in melee." },
 		{ id = 14305, w = 40, melee = true, note = "Immolation Trap in melee range." },
@@ -290,13 +306,14 @@ P.HUNTER = {
 		H_ASPECT, H_MARK,
 		{ id = 14271, w = 85, melee = true, note = "Mongoose Bite after a dodge." },
 		{ id = 14305, w = 80, melee = true, kind = "debuff", dur = 15, note = "Immolation Trap: keep it active in melee." },
-		{ id = 1293241, w = 78, note = "Keep 2 hawks up, if talented." },
+		{ id = 1293241, w = 78, maxActive = 2, dur = 18,
+			note = "Summon Hawk while fewer than 2 are out, if talented. Shares its cooldown with Arcane Shot." },
 		{ id = 14266, w = 74, melee = true, note = "Raptor Strike on cooldown." },
 		{ id = 1317257, w = 72, note = "On cooldown." },
 		{ id = 20904, w = 70, note = "Aimed Shot on cooldown." },
 		H_STING,
 		{ id = 14287, w = 60, note = "Arcane Shot on cooldown." },
-		{ id = 25294, w = 55, note = "Multi-Shot with 2 or more enemies on you." },
+		H_MULTI,
 		{ id = 14271, w = 70, melee = true, note = "Mongoose Bite after a dodge, when something reaches you." },
 	},
 }

@@ -1368,6 +1368,25 @@ do
 	-- the game can't tell the range: nothing is hidden
 	range = {}
 	assert(upd() == "Arcane Shot", "unknown range: Arcane Shot, got " .. tostring(E.now and E.now.name))
+	-- Summon Hawk (shares Arcane Shot's cooldown): up to 2 hawks, then Arcane Shot
+	learned[1293241], learned[19577] = true, true
+	E.Rebuild()
+	assert(upd() == "Summon Hawk", "no hawks out: Summon Hawk, got " .. tostring(E.now and E.now.name))
+	ns.Tracker.LogCast("Summon Hawk", now - 7)
+	assert(upd() == "Summon Hawk", "one hawk out: another")
+	ns.Tracker.LogCast("Summon Hawk", now - 1)
+	assert(upd() == "Arcane Shot", "two hawks out: Arcane Shot, got " .. tostring(E.now and E.now.name))
+	now = now + 12 -- the first hawk (cast 7 s before) has run out
+	assert(upd() == "Summon Hawk", "a hawk ran out: Summon Hawk again")
+	-- Intimidation only when your target turns on you
+	assert(not (E.now and E.now.name == "Intimidation"), "pet holds it: no Intimidation")
+	local oldUIU = UnitIsUnit
+	UnitIsUnit = function(a, b) if a == "targettarget" and b == "player" then return true end return oldUIU(a, b) end
+	assert(upd() == "Intimidation", "target on you: Intimidation, got " .. tostring(E.now and E.now.name))
+	UnitIsUnit = oldUIU
+	learned[1293241], learned[19577] = nil, nil
+	ns.Tracker.castLog["Summon Hawk"] = nil
+	E.Rebuild()
 
 	-- step-by-step: melee steps up close, shots at range (Tracker.WrongRange)
 	do
