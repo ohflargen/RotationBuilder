@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 
 -- Talent reminder: which talent the levelling build takes next.
--- While you have an unspent point (out of combat) a small note sits under the
+-- While you have an unspent point (out of combat) a small note sits above the
 -- tracker; with the talent window open it sits on top of that window and
 -- always shows the next pick. /rb talents turns it on or off.
 
@@ -496,7 +496,8 @@ function T.Update()
 	if tf then
 		note:SetPoint("BOTTOM", tf, "TOP", 0, 2)
 	elseif _G.RotationBuilderHUD and RotationBuilderHUD:IsShown() then
-		note:SetPoint("TOP", RotationBuilderHUD, "BOTTOM", 0, -2)
+		-- above the tracker: below it sits on the player frame for many layouts
+		note:SetPoint("BOTTOM", RotationBuilderHUD, "TOP", 0, 4)
 	else
 		note:SetPoint("TOP", UIParent, "TOP", 0, -120)
 	end
