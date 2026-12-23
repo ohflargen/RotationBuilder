@@ -125,7 +125,7 @@ end
 local pending -- the dump being filled in
 
 local function Fill(rec)
-	local missing = 0
+	local missing, names = 0, {}
 	for _, t in ipairs(rec.talents) do
 		if not t.lines then
 			t.lines = TraitLines(t.entry, math.max(t.rank or 0, 1))
@@ -134,14 +134,19 @@ local function Fill(rec)
 			end
 		end
 		t.desc = t.desc or Desc(t.spellID)
-		if not (t.desc or t.lines) then missing = missing + 1 end
+		if not (t.desc or t.lines) then missing = missing + 1; names[#names + 1] = t.name .. " (talent)" end
 	end
 	for id, s in pairs(rec.spells) do
-		s.name = s.name or Str(ns.SpellName(id))
+		local n = ns.SpellName(id)
+		s.name = s.name or ((Str(n) and not n:find("^spell:")) and n or nil)
 		s.desc = s.desc or Desc(id)
-		if not s.desc then missing = missing + 1 end
+		if not s.desc then
+			missing = missing + 1
+			names[#names + 1] = (s.name or "unknown spell") .. " " .. id .. (s.known and "" or ", not learned")
+		end
 	end
-	rec.missing = missing
+	table.sort(names)
+	rec.missing, rec.missingNames = missing, names
 	return missing
 end
 
@@ -158,7 +163,12 @@ function D.Report(rec)
 		string.format("%d talents (%d taken), %d spells.", nt, taken, nspell),
 	}
 	if rec.missing and rec.missing > 0 then
-		lines[#lines + 1] = string.format("|cffff8040%d without text yet:|r run /rb dump again in a few seconds to fill them in.", rec.missing)
+		-- (some never get text: spell IDs this client doesn't have, or a rank it skips)
+		lines[#lines + 1] = string.format("|cffff8040%d without text|r%s:", rec.missing,
+			rec.filled and "" or " (still loading, the list updates in a few seconds)")
+		local names = rec.missingNames or {}
+		for i = 1, math.min(#names, 12) do lines[#lines + 1] = "    " .. names[i] end
+		if #names > 12 then lines[#lines + 1] = string.format("    ... and %d more (all in the dump)", #names - 12) end
 	end
 	if rec.talentError then lines[#lines + 1] = "|cffff8040Talents:|r " .. rec.talentError end
 	if nt == 0 then lines[#lines + 1] = "|cffff8040No talents read.|r Open the talent window once (N), then /rb dump again." end
@@ -194,6 +204,8 @@ function D.Run()
 	-- the client loads missing spell text on request: fill the gaps twice more
 	if C_Timer and C_Timer.After then
 		C_Timer.After(1.5, function() Fill(rec); Show() end)
-		C_Timer.After(4, function() Fill(rec); Show() end)
+		C_Timer.After(4, function() Fill(rec); rec.filled = true; Show() end)
+	else
+		rec.filled = true
 	end
 end
