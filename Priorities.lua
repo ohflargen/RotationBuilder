@@ -365,17 +365,21 @@ P.PRIEST = {
 local WL_ARMOR = { id = L(11735, 696, 706, 687), w = 90, kind = "buff", ooc = true, dur = 1800, note = "Keep Demon Armor up." }
 local WL_TAP = { id = 11689, w = 50, manaBelow = 30, healthAbove = 60, note = "Life Tap when low on mana with health to spare." }
 local WL_CORR = { id = 25311, w = 85, kind = "dot", dur = 18, note = "Corruption: refresh as it expires." }
-local WL_AGONY = { id = 11713, w = 80, kind = "dot", dur = 24, note = "Agony: let it finish before reapplying." }
+local WL_AGONY = { id = 11713, w = 80, kind = "dot", dur = 24, note = "Bane of Agony: let it finish before reapplying." }
+-- Affliction (checked against Forever's tooltips, /rb dump 2026-12-23): Bane
+-- of Agony starts slowly and builds up over its 24 sec, so it goes on first.
+local WL_AGONY_FIRST = { id = 11713, w = 87, kind = "dot", dur = 24,
+	note = "Bane of Agony first: it starts slowly and builds up, so the sooner it's on, the more it does." }
 local WL_IMMO = { id = 25309, w = 82, kind = "dot", dur = 15, note = "Immolate: time the next cast to land as it expires." }
 
 P.WARLOCK = {
 	affliction = {
 		WL_ARMOR,
 		{ id = 25307, w = 92, glow = true, procAura = 17941, note = "Shadow Bolt only when Nightfall (Shadow Trance) makes it instant." },
-		WL_CORR, WL_AGONY,
+		WL_AGONY_FIRST, WL_CORR,
 		{ id = 18881, w = 76, kind = "dot", dur = 30, note = "Siphon Life." },
 		WL_TAP,
-		{ id = 1316697, w = 30, note = "Wrack: channel while everything else is covered." },
+		{ id = 1316697, w = 30, note = "Wrack once all your DoTs are up: they tick twice as fast while you channel it." },
 		{ id = 5019, w = 8, note = "Wand while the DoTs tick (free, saves mana)." },
 		{ id = 25307, w = 5, note = "Shadow Bolt (no wand)." },
 	},

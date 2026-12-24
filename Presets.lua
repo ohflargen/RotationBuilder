@@ -289,6 +289,9 @@ end
 local SHADOW_BOLT, IMMOLATE, CORRUPTION, AGONY = 686, 348, 172, 980
 local SHOOT, SIPHON_LIFE, WRACK = 5019, 18265, 1316697
 local CONFLAGRATE, INCINERATE = 1293817, 412758
+-- Amplify Curse (Affliction talent, 3 min cooldown): +50% on your next Bane
+-- of Agony. Sits right before Agony; skipped while it recharges.
+local AMPLIFY_CURSE = 18288
 
 P.WARLOCK = {
 	{
@@ -312,19 +315,23 @@ P.WARLOCK = {
 		notes = "All DoTs, then Shadow Bolt. Your demon does a big share of the work; keep it on the target.",
 	},
 	{
-		name = "Destruction: Conflagrate", minLevel = 24, spec = "Destruction",
+		-- (Conflagrate is in row 4: 15 points first, so 25 at the earliest)
+		name = "Destruction: Conflagrate", minLevel = 25, oldMinLevel = 24, spec = "Destruction",
 		spells = { AGONY, CORRUPTION, IMMOLATE, CONFLAGRATE, SHADOW_BOLT, SHADOW_BOLT }, loopFrom = 1,
 		notes = "Conflagrate is a Destruction talent. It needs Immolate on the target, so each cycle re-applies Immolate first. Shadowburn to finish.",
 	},
 	{
 		name = "Affliction: Siphon Life", minLevel = 30, spec = "Affliction",
 		spells = { AGONY, CORRUPTION, SIPHON_LIFE, SHOOT }, loopFrom = 1,
-		notes = "Siphon Life is an Affliction talent (row 5, level 30 in the Icy Veins leveling build), not a trainer spell. Three DoTs, then wand. Cast Shadow Bolt when Nightfall makes it instant (the tracker won't wait for it).",
+		notes = "Siphon Life is an Affliction talent (row 5, level 30), not a trainer spell. Three DoTs, then wand. Cast Shadow Bolt when Nightfall makes it instant (the tracker won't wait for it).",
 	},
 	{
-		name = "Affliction: Wrack", minLevel = 51, oldMinLevel = 40, spec = "Affliction",
-		spells = { AGONY, CORRUPTION, SIPHON_LIFE, WRACK }, loopFrom = 1,
-		notes = "Wrack is an Affliction talent (row 7, level 51 in the Icy Veins leveling build). DoTs, then channel Wrack. Break it for instant Nightfall Shadow Bolts and to refresh DoTs on long fights.",
+		-- (RotationBuilder's Affliction build takes Wrack at 40, Icy Veins' at 51)
+		name = "Affliction: Wrack", minLevel = 40, oldMinLevel = 51, spec = "Affliction",
+		spells = { AMPLIFY_CURSE, AGONY, CORRUPTION, SIPHON_LIFE, WRACK }, loopFrom = 1,
+		optional = { AMPLIFY_CURSE },
+		old = { { AGONY, CORRUPTION, SIPHON_LIFE, WRACK } },
+		notes = "Amplify Curse (when it's ready), then your three DoTs, then channel Wrack: while it channels your DoTs tick twice as fast. Break it for an instant Nightfall Shadow Bolt. Low on mana: Life Tap if your health is high, else the wand.",
 	},
 	{
 		name = "Destruction: Incinerate", minLevel = 40, spec = "Destruction",

@@ -38,6 +38,13 @@ S.LADDER = {
 			why = "Hammer of Justice: stun the mob so your Holy Light isn't knocked back." },
 		{ id = HOLY_LIGHT, at = "low", why = "Holy Light: heal yourself." },
 	},
+	-- (Healthstones are covered by the potion reminder.)
+	WARLOCK = {
+		{ id = 6789, at = "danger", target = true,
+			why = "Death Coil: the mob runs in horror for 3 sec while you get health back." },
+		{ id = 689, at = "low", target = true,
+			why = "Drain Life: damage that heals you. Your DoTs keep ticking while you channel." },
+	},
 }
 
 local function R(v) return v ~= nil and ns.Readable(v) end

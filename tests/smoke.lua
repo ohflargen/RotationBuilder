@@ -59,7 +59,7 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [124019
 	[11574] = "Rend", [11556] = "Demoralizing Shout", [11597] = "Sunder Armor", [25286] = "Heroic Strike",
 	[20572] = "Blood Fury", [11585] = "Overpower", [20662] = "Execute", [21553] = "Mortal Strike",
 	[11605] = "Slam", [7373] = "Hamstring",
-	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance",
+	[25307] = "Shadow Bolt", [25311] = "Corruption", [11713] = "Bane of Agony", [17941] = "Shadow Trance", [18288] = "Amplify Curse",
 	[11735] = "Demon Armor", [11689] = "Life Tap", [18881] = "Siphon Life",
 	[25296] = "Aspect of the Hawk", [14325] = "Hunter's Mark", [25295] = "Serpent Sting", [14287] = "Arcane Shot",
 	[25294] = "Multi-Shot", [2643] = "Multi-Shot", [14271] = "Mongoose Bite", [14266] = "Raptor Strike", [14305] = "Immolation Trap", [1495] = "Mongoose Bite", [13795] = "Immolation Trap", [2974] = "Wing Clip", [2973] = "Raptor Strike",
@@ -505,7 +505,17 @@ local miss = ns.Profiles.MissingSpells(ns.Profiles.Get("Affliction: Siphon Life"
 assert(#miss == 1 and miss[1] == 18265)
 unknown[1316697] = nil; unknown[18265] = nil
 assert(at(51, "Affliction") == "Affliction: Wrack")
-assert(at(45, "Affliction") == "Affliction: Siphon Life", "Wrack waits for level 51")
+assert(at(40, "Affliction") == "Affliction: Wrack", "Wrack from 40 (RotationBuilder's build)")
+assert(at(39, "Affliction") == "Affliction: Siphon Life", "Wrack waits for level 40")
+-- an install from when Wrack waited for 51 moves to 40; Amplify Curse joins it
+do
+	local wr = ns.Profiles.Get("Affliction: Wrack")
+	wr.minLevel = 51
+	wr.spells = { 980, 172, 18265, 1316697 }
+	ns.Presets.Upgrade()
+	assert(wr.minLevel == 40, "old Wrack level upgraded: " .. tostring(wr.minLevel))
+	assert(wr.spells[1] == 18288 and #wr.spells == 5, "Amplify Curse added to an unedited Wrack")
+end
 IsPlayerSpell = nil
 print("  talent gating ok")
 -- known-only view when the window is closed, all steps when it's open
@@ -761,6 +771,19 @@ do
 	broke = true
 	UnitPowerType = function() return 1, "RAGE" end
 	assert(not ns.Tracker.OutOfMana(8042), "rage steps wait instead")
+	-- what to press meanwhile: the wand when you have a usable one, else melee
+	do
+		local oldKnows = ns.Profiles.Knows
+		ns.Profiles.Knows = function(id) return id == 5019 end
+		C_Spell.IsSpellUsable = function() return true, false end
+		assert(ns.Tracker.OomPress() == 5019, "wand when you have one")
+		C_Spell.IsSpellUsable = function() return false, false end
+		assert(ns.Tracker.OomPress() == 6603, "no wand equipped: melee")
+		ns.Profiles.Knows = function() return false end
+		assert(ns.Tracker.OomPress() == 6603, "no Shoot: melee")
+		ns.Profiles.Knows = oldKnows
+		C_Spell.IsSpellUsable = function() if broke then return false, true end return true, false end
+	end
 	-- hidden answer: compare readable mana with the cost
 	UnitPowerType = function() return 0, "MANA" end
 	C_Spell.IsSpellUsable = function() return setmetatable({}, {}) end
@@ -1642,6 +1665,10 @@ do
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	assert(TL.Next() == nil and TL.NoteText() == nil, "no plan for warriors (yet)")
 	UnitClass = function() return "Warlock", "WARLOCK" end
+	-- (these checks walk Icy Veins' Affliction build, so RotationBuilder's own
+	-- warlock build is set aside here; it's checked further down)
+	local wlPick = table.remove(ns.TalentPlans.WARLOCK, 1)
+	assert(wlPick.pick and wlPick.label == "Affliction", "the warlock pick comes first")
 
 	local n = TL.Next()
 	assert(n.name == "Suppression" and n.rank == 1 and n.target == 4 and n.level == 10, "first point: Suppression at 10")
@@ -1712,6 +1739,18 @@ do
 	-- finished build: nothing to say
 	set("Wrack", 1); set("Improved Life Tap", 2); set("Soul Siphon", 3); set("Improved Drains", 3); set("Fel Concentration", 2)
 	assert(TL.Next() == nil, "build complete")
+	-- RotationBuilder's warlock build: Papa's points (Suppression 4, Improved
+	-- Corruption 3 at level 16) fit it, so it wins over Icy Veins'
+	table.insert(ns.TalentPlans.WARLOCK, 1, wlPick)
+	ranks = {}
+	set("Suppression", 4); set("Improved Corruption", 3)
+	n = TL.Next()
+	assert(n and not n.offPlan and n.source == "RotationBuilder's Affliction leveling build"
+		and n.name == "Improved Corruption" and n.rank == 4 and n.level == 17,
+		"Papa's points: our Affliction build, got " .. tostring(n and n.source) .. " " .. tostring(n and n.name))
+	set("Improved Corruption", 5)
+	n = TL.Next()
+	assert(n.name == "Suppression" and n.rank == 5 and n.level == 19, "Suppression 5/5 at 19")
 	-- client without talent API: silent
 	GetTalentInfo = nil
 	assert(TL.Next() == nil and TL.NoteText() == nil, "no talent API: silent")
@@ -1881,7 +1920,9 @@ do
 	TO.Refresh()
 	local shown = TO.Shown()
 	assert(TO.last.how.node == 2 and TO.last.how.icon == 1, "found by node and by icon")
-	assert(shown.Suppression and shown.Suppression.text == "10-13" and shown.Suppression.glow, "next pick: levels and glow")
+	-- (RotationBuilder's Affliction build: Suppression 1-4 at 10-13, its 5th point at 19)
+	assert(shown.Suppression and shown.Suppression.text == "10-19" and shown.Suppression.glow,
+		"next pick: levels and glow, got " .. tostring(shown.Suppression and shown.Suppression.text))
 	assert(shown["Improved Corruption"] and shown["Improved Corruption"].text == "16-18" and not shown["Improved Corruption"].glow,
 		"partly taken: the levels still to come")
 	assert(not shown["Summon Imp Passive"], "not in the build, not taken: no label")
@@ -1931,15 +1972,16 @@ do
 	print("  modern talent API ok")
 end
 
--- the Wrack rotation moved from level 40 to 51; unedited copies follow
+-- the Wrack rotation moved from level 51 back to 40 (RotationBuilder's
+-- Affliction build); unedited copies follow, your own level is kept
 do
 	UnitClass = function() return "Warlock", "WARLOCK" end
 	local w = ns.Profiles.Get("Affliction: Wrack")
-	w.minLevel = 40; ns.Presets.Upgrade()
-	assert(w.minLevel == 51, "old suggested level upgraded")
+	w.minLevel = 51; ns.Presets.Upgrade()
+	assert(w.minLevel == 40, "old suggested level upgraded")
 	w.minLevel = 44; ns.Presets.Upgrade()
 	assert(w.minLevel == 44, "your own level is kept")
-	w.minLevel = 51
+	w.minLevel = 40
 	UnitClass = function() return "Warrior", "WARRIOR" end
 	print("  wrack level upgrade ok")
 end

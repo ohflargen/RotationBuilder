@@ -74,6 +74,30 @@ local PICKS = {
 				{ "Elemental Focus", 1 }, { "Convection", 4 },
 			} },
 	},
+	-- (from Forever's tooltips, /rb dump of a level 16 Affliction warlock, 2026-12-23)
+	WARLOCK = {
+		{ spec = "affliction", label = "Affliction", specLabel = "Affliction", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Wrack at 40, not 51: while you channel it your Corruption, Bane of Agony and Siphon Life tick twice as fast, and Soul Siphon adds up to 36% to it. It's the best spell in the tree, so the first 30 points all go to Affliction.",
+				"Improved Corruption 5 by 18: Corruption becomes instant (2 sec off its cast) and hits 10% harder. Suppression 5 for hit.",
+				"Improved Drains and Soul Harvest at 20-24: Drain Life heals 20% more, and finishing a mob with Drain Soul doubles your mana regeneration for 10 sec. Less eating and drinking.",
+				"Malevolence 5 (+5% Shadow crit) at 25-29, then Pandemic 3: on Forever your DoTs can crit, and Pandemic doubles their crit bonus.",
+				"No Shadow Mastery or Improved Bane of Agony: Forever's tooltips give them only 2% at full rank. Improved Life Tap's tooltip reads 0%, so it waits until the end.",
+				"After Wrack: Fel Concentration (Wrack and Drain Life keep going when you're hit), then Demonology: Demonic Embrace (+15% Stamina), Fel Vitality (+15% mana, and pet health), Demonic Energies (your spells heal your pet) and Demonic Aegis.",
+			},
+			steps = {
+				-- 10-40: Affliction to Wrack (31 points)
+				{ "Suppression", 4 }, { "Improved Corruption", 5 }, { "Suppression", 5 },
+				{ "Improved Drains", 3 }, { "Soul Harvest", 2 }, { "Malevolence", 5 },
+				{ "Siphon Life", 1 }, { "Soul Siphon", 3 }, { "Nightfall", 2 }, { "Pandemic", 3 },
+				{ "Amplify Curse", 1 }, { "Wrack", 1 },
+				-- 41-60
+				{ "Fel Concentration", 3 }, { "Demonic Embrace", 5 }, { "Fel Vitality", 3 },
+				{ "Demonic Energies", 2 }, { "Demonic Aegis", 2 }, { "Grim Reach", 2 },
+				{ "Improved Life Tap", 2 }, { "Curse of Exhaustion", 1 },
+			} },
+	},
 	-- (from Forever's tooltips, /rb dump of a level 20 Protection warrior, 2026-12-23)
 	WARRIOR = {
 		{ spec = "arms", label = "Arms", specLabel = "Arms", leveling = true,

@@ -774,6 +774,19 @@ Tracker.NotNow = NotNow
 -- the spell's cost can both be read, compare them. Unknown = affordable.
 local AUTO_ATTACK = 6603
 Tracker.AUTO_ATTACK = AUTO_ATTACK
+-- What to press while out of mana: the wand (Shoot) when you have one, which
+-- is free damage for warlocks, mages and priests; else melee.
+local WAND = 5019
+local function OomPress()
+	if ns.Profiles.Knows(WAND) then
+		local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+		local ok, usable = true, true
+		if fn then ok, usable = pcall(fn, ns.SpellName(WAND)) end
+		if ok and (not ns.Readable(usable) or usable) then return WAND end
+	end
+	return AUTO_ATTACK
+end
+Tracker.OomPress = OomPress
 local function OutOfMana(id)
 	if not id or ns.IsItem(id) then return false end
 	local okT, ptype = pcall(UnitPowerType, "player")
@@ -1340,7 +1353,9 @@ function Tracker.PushHistory(id)
 	if Conveyor() and not (Compact() and first) then Slide() end
 end
 
-local OOM_TEXT = "|cff4fa3ffout of mana: melee|r"
+local function OomText()
+	return OomPress() == WAND and "|cff4fa3ffout of mana: wand|r" or "|cff4fa3ffout of mana: melee|r"
+end
 
 -- In a fight without the mana for the step: melee until you have it.
 local function Starved()
@@ -1362,10 +1377,10 @@ local function Render(flashWrong)
 			-- Auto Attack in the middle; the spell you're saving up for is next
 			table.insert(nexts, 1, cur)
 			nexts[R + 1] = nil
-			cur = AUTO_ATTACK
+			cur = OomPress()
 		end
 		RenderConveyor(cur, nexts, nil, rest and "idle" or (flashWrong and "wrong" or "current"), PAD)
-		UpdateStatus(rest and "|cff9d9d9dready|r" or (oom and OOM_TEXT) or nil)
+		UpdateStatus(rest and "|cff9d9d9dready|r" or (oom and OomText()) or nil)
 		Tracker.UpdateGlow()
 		return
 	end
@@ -1374,7 +1389,7 @@ local function Render(flashWrong)
 		UpdateStatus("|cff9d9d9dready|r")
 	else
 		chain:SetStates(Tracker.finished and (#Tracker.seq + 1) or Tracker.step, flashWrong)
-		UpdateStatus(oom and OOM_TEXT or nil)
+		UpdateStatus(oom and OomText() or nil)
 	end
 	Tracker.UpdateGlow()
 end
@@ -1702,7 +1717,7 @@ function Tracker.UpdateGlow()
 		if Priority() then
 			want = ns.Engine.now and ns.Engine.now.id
 		else
-			want = Tracker.oom and AUTO_ATTACK or Tracker.seq[Tracker.step]
+			want = Tracker.oom and OomPress() or Tracker.seq[Tracker.step]
 		end
 	end
 	-- A cast to stop beats the rotation's spell.
