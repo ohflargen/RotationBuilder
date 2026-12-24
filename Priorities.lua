@@ -140,6 +140,9 @@ local W_CHARGE = { id = 100, w = 100, opener = true, note = "Opener: free Rage. 
 local W_SHOUT = { id = 25289, w = 92, kind = "buff", ooc = true, dur = 120, note = "Keep Battle Shout up." }
 local W_HS = { id = 25286, w = 20, power = 50, note = "Heroic Strike only with spare Rage." }
 local W_REND = { id = 11574, w = 55, kind = "dot", dur = 21, note = "Keep the bleed up; don't refresh it early." }
+-- Victory Rush (Forever, /rb dump 2026-12-23): usable 20 sec after a kill,
+-- free damage and 10% of your health back.
+local W_VR = { id = 402927, w = 89, note = "Victory Rush after a kill: free damage and 10% of your health back." }
 -- Bloodrage costs health, which means more eating between pulls. Starting
 -- cut-offs: only in combat, with Rage under BLOODRAGE_RAGE and health above
 -- BLOODRAGE_HEALTH %. If the game hides your health, it isn't suggested.
@@ -150,7 +153,7 @@ local W_BLOODRAGE = { id = 2687, w = 95, combat = true, below = BLOODRAGE_RAGE, 
 
 P.WARRIOR = {
 	arms = {
-		W_CHARGE, W_SHOUT, W_BLOODRAGE,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE, W_VR,
 		{ id = 11585, w = 90, note = "Overpower: only after a dodge, so use it while it's lit." },
 		{ id = 20662, w = 86, note = "Execute: target below 20%." },
 		{ id = 21553, w = 82, note = "Mortal Strike on cooldown; save Rage for it." },
@@ -162,7 +165,7 @@ P.WARRIOR = {
 		{ id = 7373, w = 8, power = 70, note = "Hamstring with lots of spare Rage, to fish for procs." },
 	},
 	fury = {
-		W_CHARGE, W_SHOUT, W_BLOODRAGE,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE, W_VR,
 		{ id = 1680, w = 88, note = "Whirlwind whenever it's ready, even in execute range." },
 		{ id = 23894, w = 86, note = "Bloodthirst between Whirlwinds." },
 		{ id = 20662, w = 84, note = "Execute below 20%, without delaying Whirlwind." },
@@ -175,7 +178,7 @@ P.WARRIOR = {
 		{ id = 25286, w = 20, power = 65, note = "Heroic Strike above ~65 Rage." },
 	},
 	protection = {
-		W_CHARGE, W_SHOUT, W_BLOODRAGE,
+		W_CHARGE, W_SHOUT, W_BLOODRAGE, W_VR,
 		{ id = 2565, w = 92, note = "Shield Block on cooldown against melee (off the GCD)." },
 		{ id = 23925, w = 88, note = "Shield Slam: save Rage for it." },
 		{ id = 25288, w = 86, note = "Revenge after a block, dodge or parry." },

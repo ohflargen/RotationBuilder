@@ -25,94 +25,131 @@ local P = {}
 ns.Presets = P
 
 local BATTLE_SHOUT, CHARGE, BLOODRAGE, REND = 6673, 100, 2687, 772
-local HEROIC_STRIKE, SLAM, MORTAL_STRIKE = 78, 1464, 12294
+-- Slam is spell 1240193 on Forever (its rank 1, /rb dump 2026-12-23): the
+-- classic 1464 doesn't exist here, so rotations with it never counted as
+-- learned. OLD_SLAM is only in `old` lists, to upgrade installed copies.
+local HEROIC_STRIKE, SLAM, OLD_SLAM, MORTAL_STRIKE = 78, 1240193, 1464, 12294
 local WHIRLWIND, BLOODTHIRST = 1680, 23881
 local OVERPOWER, EXECUTE = 7384, 5308
 local SUNDER, REVENGE, SHIELD_BLOCK = 7386, 6572, 2565
 local CONCUSSION_BLOW, SHIELD_SLAM = 12809, 23922
+-- Victory Rush (Forever): usable for 20 sec after a kill, free damage and
+-- 10% of your health back. First step of every loop: skipped until a kill
+-- lights it up, then it's the next press (often the opener of the next pull).
+-- Spearing Strike: Arms talent, 15 Rage and 75% weapon damage.
+local VICTORY_RUSH, SPEARING_STRIKE = 402927, 1310222
 
 -- Bloodrage isn't a step: it costs health, which means more eating between
 -- pulls while levelling solo. Each rotation's notes say when it's worth it.
 local BR_NOTE = " Bloodrage costs health: only press it when you're short on Rage with health to spare (above ~70%)."
+local VR_NOTE = " Victory Rush lights up after a kill: free damage and 10% of your health back, so it's the next press while it lasts (20 sec)."
 
 P.WARRIOR = {
 	{
 		name = "Basics", minLevel = 1,
-		spells = { HEROIC_STRIKE, BATTLE_SHOUT }, loopFrom = 1,
-		old = { { BATTLE_SHOUT, HEROIC_STRIKE } },
-		notes = "Heroic Strike whenever you have the Rage. Battle Shout once you have spare Rage; the tracker skips it while it's up.",
+		spells = { VICTORY_RUSH, HEROIC_STRIKE, BATTLE_SHOUT }, loopFrom = 1,
+		optional = { VICTORY_RUSH },
+		old = { { BATTLE_SHOUT, HEROIC_STRIKE }, { HEROIC_STRIKE, BATTLE_SHOUT } },
+		notes = "Heroic Strike whenever you have the Rage. Battle Shout once you have spare Rage; the tracker skips it while it's up." .. VR_NOTE,
 	},
 	{
 		name = "Charge & Rend", minLevel = 4,
-		spells = { CHARGE, REND, BATTLE_SHOUT, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { BATTLE_SHOUT, CHARGE, REND, HEROIC_STRIKE } },
-		notes = "Charge in for free Rage, Rend (skipped while it bleeds), Battle Shout if it's down, then spend spare Rage on Heroic Strike.",
+		spells = { CHARGE, VICTORY_RUSH, REND, BATTLE_SHOUT, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		old = { { BATTLE_SHOUT, CHARGE, REND, HEROIC_STRIKE }, { CHARGE, REND, BATTLE_SHOUT, HEROIC_STRIKE } },
+		notes = "Charge in for free Rage, Rend (skipped while it bleeds), Battle Shout if it's down, then spend spare Rage on Heroic Strike." .. VR_NOTE,
 	},
 	{
 		name = "Charge, Rend, Overpower", minLevel = 10,
 		oldNames = { "Charge, Bloodrage, Rend" },
-		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE }, loopFrom = 2,
+		spells = { CHARGE, VICTORY_RUSH, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
 		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, HEROIC_STRIKE },
-			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE } },
-		notes = "Charge for Rage, Rend, Battle Shout if it's down, Heroic Strike with spare Rage. Overpower (12+) and Execute (24+) show up only when the game allows them (after a dodge / under 20% health)." .. BR_NOTE,
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE },
+			{ CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, HEROIC_STRIKE } },
+		notes = "Charge for Rage, Rend, Battle Shout if it's down, Heroic Strike with spare Rage. Overpower (12+) and Execute (24+) show up only when the game allows them (after a dodge / under 20% health)." .. VR_NOTE .. BR_NOTE,
+	},
+	{
+		-- (RotationBuilder's Arms build takes Spearing Strike at 25)
+		name = "Arms: Spearing Strike", minLevel = 25, spec = "Arms", added = true,
+		spells = { CHARGE, VICTORY_RUSH, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SPEARING_STRIKE, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		notes = "Spearing Strike (Arms talent) gives 15 Rage as it hits: use it on cooldown, it pays for your Rend and Heroic Strikes. Charge, Rend, Battle Shout if it's down, Overpower after a dodge, Execute below 20%." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Arms: Slam", minLevel = 30, spec = "Arms",
-		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SLAM, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, SLAM, HEROIC_STRIKE },
-			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SLAM, HEROIC_STRIKE } },
-		notes = "Slam is your main filler now. Execute below 20% health and Overpower after a dodge; the tracker shows them only when they're usable." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, SPEARING_STRIKE, SLAM, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH, SPEARING_STRIKE },
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, OLD_SLAM, HEROIC_STRIKE },
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, OLD_SLAM, HEROIC_STRIKE },
+			{ CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, OLD_SLAM, HEROIC_STRIKE } },
+		notes = "Slam is your main filler now (Improved Slam, 35, makes it quicker and stops it delaying your swing). Spearing Strike on cooldown for Rage. Execute below 20% health and Overpower after a dodge; the tracker shows them only when they're usable." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Arms: Mortal Strike", minLevel = 40, spec = "Arms",
-		spells = { CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SLAM, SLAM }, loopFrom = 2,
-		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, MORTAL_STRIKE, SLAM, SLAM },
-			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SLAM, SLAM } },
-		notes = "Mortal Strike is an Arms talent. Mortal Strike on cooldown, Slam between. Execute below 20%, Overpower on procs. Sweeping Strikes for packs." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, SPEARING_STRIKE, SLAM, SLAM }, loopFrom = 2,
+		optional = { VICTORY_RUSH, SPEARING_STRIKE },
+		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, REND, MORTAL_STRIKE, OLD_SLAM, OLD_SLAM },
+			{ CHARGE, BLOODRAGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, OLD_SLAM, OLD_SLAM },
+			{ CHARGE, REND, BATTLE_SHOUT, EXECUTE, OVERPOWER, MORTAL_STRIKE, OLD_SLAM, OLD_SLAM } },
+		notes = "Mortal Strike is an Arms talent. Mortal Strike on cooldown, Spearing Strike for Rage, Slam between. Execute below 20%, Overpower on procs (Bloodthrill gives more of them while Rend is up). Sweeping Strikes for packs." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Fury: Whirlwind", minLevel = 36, spec = "Fury",
-		spells = { CHARGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE }, loopFrom = 2,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
 		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE },
-			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE } },
-		notes = "Whirlwind on cooldown, Heroic Strike with spare Rage. Execute below 20% health." .. BR_NOTE,
+			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, EXECUTE, WHIRLWIND, HEROIC_STRIKE, HEROIC_STRIKE } },
+		notes = "Whirlwind on cooldown, Heroic Strike with spare Rage. Execute below 20% health. Death Wish (talent) and Reckless Swings (talent, 15+ Rage) on tougher fights." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Fury: Bloodthirst", minLevel = 40, spec = "Fury",
-		spells = { CHARGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE }, loopFrom = 2,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
 		old = { { BATTLE_SHOUT, CHARGE, BLOODRAGE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE },
-			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE } },
-		notes = "Bloodthirst is a Fury talent. Whirlwind and Bloodthirst on cooldown; Heroic Strike only above ~65 Rage. Execute below 20% health." .. BR_NOTE,
+			{ CHARGE, BLOODRAGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, EXECUTE, BLOODTHIRST, WHIRLWIND, BLOODTHIRST, HEROIC_STRIKE } },
+		notes = "Bloodthirst is a Fury talent. Whirlwind and Bloodthirst on cooldown; Heroic Strike only above ~65 Rage. Execute below 20% health. With Gore Drinker (talent), Bloodthirst and Death Wish also heal your next swings." .. VR_NOTE .. BR_NOTE,
 	},
 
 	-- Protection (Icy Veins priority: Shield Block, Shield Slam, Revenge,
 	-- Thunder Clap, Rend, Sunder Armor, Heroic Strike with spare Rage).
-	-- Charge only works in Battle Stance out of combat; in Defensive Stance
-	-- the tracker skips it. Battle Shout leads the loop: skipped while it's
-	-- up, and it waits for the Rage the first hits give you.
+	-- Charge only works in Battle Stance out of combat, or in Defensive Stance
+	-- with Vanguard (talent, 25 in RotationBuilder's build); otherwise the
+	-- tracker skips it. Battle Shout leads the loop: skipped while it's up,
+	-- and it waits for the Rage the first hits give you.
 	{
 		name = "Prot: Revenge", minLevel = 14, spec = "Protection",
-		spells = { CHARGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
-		notes = "Defensive Stance. Revenge whenever it lights up after a block, dodge or parry (it's skipped otherwise), Rend while it's off, Sunder Armor, Heroic Strike with spare Rage. Demoralizing Shout on hard-hitting mobs." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Defensive Stance. Revenge whenever it lights up after a block, dodge or parry (it's skipped otherwise), Rend while it's off, Sunder Armor, Heroic Strike with spare Rage. Demoralizing Shout on hard-hitting mobs." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Prot: Shield Block", minLevel = 16, spec = "Protection",
-		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
-		notes = "Defensive Stance with a shield. Shield Block makes you block, which lights up Revenge: block, Revenge, Rend, Sunder, then Heroic Strike with spare Rage. Thunder Clap for packs, Demoralizing Shout on hard hitters." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Defensive Stance with a shield. Shield Block makes you block, which lights up Revenge (and Shield Specialization gives 5 Rage per block): block, Revenge, Rend, Sunder, then Heroic Strike with spare Rage. Thunder Clap for packs, Demoralizing Shout on hard hitters." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Prot: Concussion Blow", minLevel = 33, oldMinLevel = 30, spec = "Protection",
-		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE } },
-		notes = "Concussion Blow is a Protection talent (level 33 in the Icy Veins leveling build). Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, REVENGE, CONCUSSION_BLOW, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Concussion Blow is a Protection talent (33 in RotationBuilder's build). Shield Block, Revenge, Concussion Blow on cooldown, Rend, Sunder, Heroic Strike with spare Rage." .. VR_NOTE .. BR_NOTE,
 	},
 	{
 		name = "Prot: Shield Slam", minLevel = 40, spec = "Protection",
-		spells = { CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
-		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
-		notes = "Shield Slam is a Protection talent: save Rage for it. Shield Block, Shield Slam, Revenge, Rend, Sunder Armor, Heroic Strike only with extra Rage. Thunder Clap for packs." .. BR_NOTE,
+		spells = { CHARGE, VICTORY_RUSH, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE }, loopFrom = 2,
+		optional = { VICTORY_RUSH },
+		old = { { CHARGE, BLOODRAGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE },
+			{ CHARGE, BATTLE_SHOUT, SHIELD_BLOCK, SHIELD_SLAM, REVENGE, REND, SUNDER, HEROIC_STRIKE } },
+		notes = "Shield Slam is a Protection talent: save Rage for it. Shield Block, Shield Slam, Revenge, Rend, Sunder Armor, Heroic Strike only with extra Rage. Thunder Clap for packs. Bastion (talent) makes all of it hit 10% harder while you wear a shield." .. VR_NOTE .. BR_NOTE,
 	},
 }
 
@@ -577,7 +614,9 @@ function P.Upgrade()
 			if not same then
 				-- An older version you haven't edited: bring it up to date.
 				for _, old in ipairs(def.old or {}) do
-					if Matches(prof, Installed(old)) then
+					-- (raw too: a copy installed with an ID this client has since
+					-- stopped naming, like the classic Slam 1464)
+					if Matches(prof, Installed(old)) or Matches(prof, old) then
 						wipe(prof.spells)
 						for _, id in ipairs(expect) do prof.spells[#prof.spells + 1] = id end
 						prof.notes = def.notes

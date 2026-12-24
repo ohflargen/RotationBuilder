@@ -74,6 +74,61 @@ local PICKS = {
 				{ "Elemental Focus", 1 }, { "Convection", 4 },
 			} },
 	},
+	-- (from Forever's tooltips, /rb dump of a level 20 Protection warrior, 2026-12-23)
+	WARRIOR = {
+		{ spec = "arms", label = "Arms", specLabel = "Arms", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Rage first, solo: Improved Charge at 15, Anger Management at 20, Spearing Strike (15 Rage a hit) at 25.",
+				"No Improved Tactical Mastery: leveling solo you stay in Battle Stance (Overpower lives there), so keeping Rage through stance changes buys nothing.",
+				"Weaponmaster 5 at 30 (crit, armor or extra attacks, by weapon) ahead of Improved Slam and Bloodthrill; Mortal Strike at 40 either way.",
+				"No Lingering Rage (Icy Veins takes 5): it only slows Rage decay after a fight. Instead Cruelty, Unbridled Wrath, Sweeping Strikes for packs, Enrage, Reckless Swings and Blood Craze.",
+			},
+			steps = {
+				{ "Improved Rend", 3 }, { "Deflection", 2 }, { "Improved Charge", 2 }, { "Improved Overpower", 2 },
+				{ "Deflection", 3 }, { "Anger Management", 1 }, { "Deep Wounds", 3 }, { "Deflection", 4 },
+				{ "Spearing Strike", 1 }, { "Two-Handed Weapon Specialization", 3 }, { "Impale", 1 },
+				{ "Weaponmaster", 5 }, { "Improved Slam", 2 }, { "Bloodthrill", 2 }, { "Impale", 2 },
+				{ "Mortal Strike", 1 },
+				-- 41-60
+				{ "Cruelty", 5 }, { "Unbridled Wrath", 5 }, { "Sweeping Strikes", 1 }, { "Enrage", 5 },
+				{ "Reckless Swings", 1 }, { "Blood Craze", 3 },
+			} },
+		{ spec = "fury", label = "Fury", specLabel = "Fury", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Enrage 5 at 20, not at the very end: while leveling you're hit all the time, and every hit can make your next ones stronger.",
+				"Gore Drinker 2 (34-35): Death Wish, Bloodrage, Reckless Swings and Bloodthirst make your next swings heal you: less eating.",
+				"Bloodthirst still at 40; Improved Whirlwind right after it.",
+				"After 42: Blood Craze, Improved Berserker Rage, then Arms for Rage (Improved Heroic Strike, Improved Charge, Anger Management) and Improved Execute. No Improved Tactical Mastery: Fury stays in Berserker Stance.",
+			},
+			steps = {
+				{ "Cruelty", 5 }, { "Unbridled Wrath", 5 }, { "Enrage", 5 }, { "Furious Precision", 3 },
+				{ "Dual Wield Specialization", 5 }, { "Death Wish", 1 }, { "Gore Drinker", 2 },
+				{ "Reckless Swings", 1 }, { "Flurry", 3 }, { "Bloodthirst", 1 }, { "Improved Whirlwind", 2 },
+				-- 43-60
+				{ "Blood Craze", 3 }, { "Improved Berserker Rage", 2 }, { "Improved Heroic Strike", 3 },
+				{ "Deflection", 5 }, { "Improved Charge", 2 }, { "Anger Management", 1 }, { "Improved Execute", 2 },
+			} },
+		{ spec = "protection", label = "Protection", specLabel = "Protection", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Same core as Icy Veins (it's good): Shield Specialization, Improved Revenge, Concussion Blow at 33, Bastion 35-39, Shield Slam at 40.",
+				"Vanguard at 25 (Charge in Defensive Stance), Improved Sunder Armor and Focused Rage before Defiance: cheaper attacks and no stance dancing.",
+				"Defiance (threat) waits until after Shield Slam: leveling solo, you're the only target. Tanking dungeons while you level? Take it earlier: /rb talents path dungeon shows Icy Veins' order.",
+				"Then Improved Shield Wall and Fury's Cruelty, Unbridled Wrath and Enrage.",
+			},
+			steps = {
+				{ "Shield Specialization", 5 }, { "Improved Revenge", 3 }, { "Improved Thunder Clap", 2 },
+				{ "Master of Defense", 2 }, { "Last Stand", 1 }, { "Improved Thunder Clap", 3 },
+				{ "Anticipation", 1 }, { "Vanguard", 1 }, { "Improved Sunder Armor", 3 }, { "Anticipation", 2 },
+				{ "Focused Rage", 3 }, { "Concussion Blow", 1 }, { "Anticipation", 3 }, { "Bastion", 5 },
+				{ "Shield Slam", 1 },
+				-- 41-60
+				{ "Defiance", 3 }, { "Improved Shield Wall", 2 }, { "Cruelty", 5 }, { "Unbridled Wrath", 5 },
+				{ "Enrage", 5 },
+			} },
+	},
 }
 
 ns.TalentPlans = ns.TalentPlans or {}

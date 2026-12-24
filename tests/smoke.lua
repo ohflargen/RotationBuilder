@@ -47,7 +47,7 @@ C_DamageMeter = {
 		return { combatSources = { { isLocalPlayer = true, sourceGUID = "P1", totalAmount = (t == 0 and dmg or 10) } } }
 	end,
 }
-local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [6343] = "Thunder Clap", [100] = "Charge", [999] = "Mount",
+local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [1240193] = "Slam", [402927] = "Victory Rush", [1310222] = "Spearing Strike", [6343] = "Thunder Clap", [100] = "Charge", [999] = "Mount",
 	[6673] = "Battle Shout", [2687] = "Bloodrage", [12294] = "Mortal Strike", [1680] = "Whirlwind", -- 23881 left unknown on purpose
 	[686] = "Shadow Bolt", [348] = "Immolate", [172] = "Corruption", [980] = "Bane of Agony", [5019] = "Shoot",
 	[18265] = "Siphon Life", [1316697] = "Wrack", [1293817] = "Conflagrate", [412758] = "Incinerate",
@@ -285,7 +285,7 @@ print("BANNER[empty list]", ns.ProfilesUI.BannerText())
 assert(ns.ProfilesUI.BannerText():find("Add suggested"), "step 1 suggests presets")
 local added, skipped, missing = ns.Presets.Install()
 print("added", added, "skipped", skipped, "missing ids", table.concat(missing, ","))
-assert(added == 11 and #missing == 1, "11 presets, Bloodthirst x2 unknown in mock")
+assert(added == 12 and #missing == 1, "12 presets, Bloodthirst x2 unknown in mock")
 for _, def in ipairs(ns.Presets.WARRIOR) do
 	assert(def.spells[1] ~= 6673, def.name .. ": no opener starts with Battle Shout (no Rage at the pull)")
 end
@@ -329,7 +329,7 @@ assert(ns.Profiles.ActiveName() == "Prot: Shield Block", "prot preset at 17")
 C_SpecializationInfo.GetSpecializationInfo = function() return 71, "Arms" end
 level = 16
 local a2, s2 = ns.Presets.Install()
-assert(a2 == 0 and s2 == 11, "re-install skips existing")
+assert(a2 == 0 and s2 == 12, "re-install skips existing")
 for _, def in ipairs(ns.Presets.WARRIOR) do
 	for _, id in ipairs(def.spells) do assert(id ~= 2687, def.name .. ": no Bloodrage step") end
 end
@@ -344,7 +344,7 @@ wipe(cbr.spells); for _, id in ipairs({ 100, 2687, 772, 6673, 5308, 7384, 78 }) 
 cbr.loopFrom = 3
 assert(ns.Presets.Upgrade() >= 2, "renamed + upgraded")
 assert(not ns.Profiles.Get("Charge, Bloodrage, Rend") and ns.Profiles.Get("Charge, Rend, Overpower") == cbr, "renamed")
-assert(cbr.spells[2] == 772 and #cbr.spells == 6 and cbr.loopFrom == 2, "Bloodrage step removed")
+assert(cbr.spells[2] == 402927 and cbr.spells[3] == 772 and #cbr.spells == 7 and cbr.loopFrom == 2, "Bloodrage step removed, Victory Rush in")
 assert(ns.Profiles.ActiveName() == "Charge, Rend, Overpower", "still the active rotation")
 -- the even older version (Battle Shout first) upgrades too
 wipe(cbr.spells); for _, id in ipairs({ 6673, 100, 2687, 772, 78 }) do cbr.spells[#cbr.spells + 1] = id end
@@ -354,10 +354,25 @@ local mr = ns.Profiles.Get("Arms: Mortal Strike")
 wipe(mr.spells); for _, id in ipairs({ 6673, 12294 }) do mr.spells[#mr.spells + 1] = id end
 ns.Presets.Upgrade()
 assert(mr.spells[1] == 6673 and #mr.spells == 2, "edited preset untouched")
+-- an Arms: Slam installed with the classic Slam (1464, no such spell on
+-- Forever) becomes Forever's Slam, with Victory Rush and Spearing Strike
+local slam = ns.Profiles.Get("Arms: Slam")
+wipe(slam.spells); for _, id in ipairs({ 100, 772, 6673, 5308, 7384, 1464, 78 }) do slam.spells[#slam.spells + 1] = id end
+local oldName = names[1464]; names[1464] = nil; ns.nameCache = nil
+ns.Presets.Upgrade()
+names[1464] = oldName; ns.nameCache = nil
+assert(slam.spells[2] == 402927 and slam.spells[8] == 1240193 and #slam.spells == 9,
+	"classic Slam copy upgraded, got " .. table.concat(slam.spells, ","))
 ns.Profiles.SetAuto(true)
 
 -- opener plays once, then the repeating part loops.
 -- Charge | Rend, Battle Shout, Execute, Overpower, Heroic Strike
+-- (the tracker's mechanics, so without the Victory Rush step)
+do
+	local cro = ns.Profiles.Get("Charge, Rend, Overpower")
+	assert(cro.spells[2] == 402927, "Victory Rush is step 2")
+	table.remove(cro.spells, 2)
+end
 ns.db.hud.shown = false
 ns.Tracker.Toggle()
 local T = ns.Tracker
