@@ -1023,6 +1023,35 @@ do
 	EN.Settings().min = 3; enemies = 2
 	assert(T.TooFew(26573), "min 3: two enemies aren't enough")
 	EN.Settings().min = 2
+	-- Multi-Shot: on one enemy only with mana to spare; with a pack always
+	do
+		local oldPower = power
+		enemies = 1
+		power = 80
+		assert(not EN.TooFew(nil, "Multi-Shot"), "one enemy, 80% mana: Multi-Shot stays in")
+		power = 50
+		assert(not EN.TooFew(nil, "Multi-Shot"), "one enemy, 50% mana: Multi-Shot stays in")
+		power = 30
+		assert(EN.TooFew(nil, "Multi-Shot"), "one enemy, 30% mana: Multi-Shot skipped")
+		assert(EN.TooFew(26573), "Consecration isn't on the mana list")
+		local ms = ns.Engine._Evaluate({ id = 25294, name = "Multi-Shot", entry = { id = 25294, w = 76 } }, { combat = true, target = true })
+		assert(not ms.ready and ms.why == "one enemy: saving mana", "priority: why, got " .. tostring(ms.why))
+		local oldReadable = ns.Readable
+		ns.Readable = function(v) return v ~= power and oldReadable(v) end
+		assert(not EN.TooFew(nil, "Multi-Shot"), "mana hidden: Multi-Shot stays in")
+		ns.Readable = oldReadable
+		enemies = 3
+		assert(not EN.TooFew(nil, "Multi-Shot"), "a pack, 30% mana: Multi-Shot in")
+		assert(EN.Pack(), "3 enemies: a pack")
+		local entry = { id = 25294, w = 76, boost = { { pack = true, add = 10 } } }
+		local p = ns.Engine._Evaluate({ id = 25294, name = "Multi-Shot", entry = entry }, { combat = true, target = true })
+		assert(p.ready and p.score == 86, "pack: Multi-Shot above Aimed Shot (78), got " .. tostring(p.score))
+		enemies, power = 1, 80
+		p = ns.Engine._Evaluate({ id = 25294, name = "Multi-Shot", entry = entry }, { combat = true, target = true })
+		assert(p.ready and p.score == 76, "one enemy: Multi-Shot below Aimed Shot, got " .. tostring(p.score))
+		power = oldPower
+		print("  multi-shot single target ok")
+	end
 	EN.Count = oldCount
 	assert(T.WrongCreature(879))
 	mockCreature = "Undead"

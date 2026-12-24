@@ -453,10 +453,10 @@ local MONGOOSE_BITE, IMMOLATION_TRAP = 1495, 13795
 -- at range and skips the shots while the target is too close for them, so
 -- you get the melee half up close and the shooting half at range.
 
--- Icy Veins uses Multi-Shot for cleave and AoE only: it's an area spell
--- (Enemies.lua), skipped with fewer than 2 enemies on you.
+-- Multi-Shot is an area spell (Enemies.lua) that also fills the Auto Shot
+-- gaps on one enemy while your mana is at 50% or more.
 local RANGE_NOTE = " Up close it switches to Mongoose Bite, Raptor Strike and Immolation Trap; back at range, the shots."
-local AOE_NOTE = " Multi-Shot only comes up with 2 or more enemies on you."
+local AOE_NOTE = " Multi-Shot comes up on its cooldown while your mana is 50% or more, and always with 2 or more enemies on you. It hits 3 targets: mind mobs standing next to yours."
 -- One sting per hunter on a target: Scorpid Sting would replace Serpent Sting.
 local STING_NOTE = " Scorpid Sting isn't a step: it replaces your Serpent Sting (one sting per target), so only swap to it on a tough melee mob that's hurting you or your pet."
 local PET_NOTE = " Send your pet in first and give it a couple of seconds to grab threat before you open up."

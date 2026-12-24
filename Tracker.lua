@@ -84,7 +84,9 @@ function Chain:Node(i)
 			elseif T.NotNow(self.spellID) then
 				GameTooltip:AddLine("Can't be used right now (needs a proc, a different stance or a shield, or you're in combat): skipped until it lights up.", 0.6, 0.8, 1, true)
 			elseif T.TooFew and T.TooFew(self.spellID) then
-				GameTooltip:AddLine(string.format("Area spell, and fewer than %d enemies on you: skipped until more join (/rb aoe).",
+				local need = ns.Enemies.SoloMana(self.spellID)
+				GameTooltip:AddLine(need and string.format("One enemy and your mana is under %d%%: skipped to save mana, until it recovers or more enemies join.", need)
+					or string.format("Area spell, and fewer than %d enemies on you: skipped until more join (/rb aoe).",
 					ns.Enemies.Settings().min), 0.6, 0.8, 1, true)
 			elseif T.WrongRange and T.WrongRange(self.spellID) then
 				GameTooltip:AddLine(T.IsMeleeStep(self.spellID) and "Melee only: skipped until you're known to be in melee range."

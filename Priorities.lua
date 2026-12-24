@@ -38,7 +38,8 @@ local ADDON, ns = ...
 --   manaBelow / healthAbove  percent of your own mana / health (Life Tap)
 --   creature list of creature types the target must be (Exorcism)
 --   melee   only in melee range (when the game says)
---   boost   list of { add = N, glow = true | aura = X | creature = {...} }:
+--   boost   list of { add = N, glow = true | aura = X | creature = {...} | pack = true }:
+--           (pack: while 2 or more enemies are on you, see Enemies.lua)
 --           extra weight while that's true. This is how procs and buffs
 --           re-order the priority mid-fight.
 --   onMe    only while your target is attacking you, not your pet
@@ -271,12 +272,14 @@ local H_ASPECT = { id = L(25296, 13165), w = 90, kind = "buff", ooc = true, dur 
 
 -- From Forever's tooltips (/rb dump, 2026-12-23): Summon Hawk shares its
 -- cooldown with Arcane Shot, and Multi-Shot shares one with Aimed Shot (and
--- Strider Kick). So: a hawk while fewer than 2 are out, else Arcane Shot;
--- Multi-Shot above Aimed Shot, which only matters in a pack (single target
--- it's skipped, see Enemies.lua).
+-- Strider Kick). So: a hawk while fewer than 2 are out, else Arcane Shot.
+-- Multi-Shot fills the Auto Shot gaps on one enemy too, while your mana is
+-- at 50% or more (Enemies.lua). There it sits below Aimed Shot (the bigger
+-- hit on their shared cooldown); with a pack it jumps above it.
 local H_HAWK = { id = 1293241, w = 82, maxActive = 2, dur = 18,
 	note = "Summon Hawk while fewer than 2 hawks are out (18 sec each). Shares its cooldown with Arcane Shot." }
-local H_MULTI = { id = 25294, w = 85, note = "Multi-Shot with 2 or more enemies on you (before Aimed Shot: they share a cooldown)." }
+local H_MULTI = { id = 25294, w = 76, boost = { { pack = true, add = 10 } },
+	note = "Multi-Shot: with 2 or more enemies on you, before Aimed Shot (they share a cooldown). On one enemy, after Aimed Shot while your mana is 50% or more. It hits 3 targets: mind mobs standing next to yours." }
 -- Intimidation: the pet's stun "generates high threat": the way to pull a
 -- mob back off you. Kept for that rather than spent on cooldown.
 local H_INTIM = { id = 19577, w = 97, combat = true, onMe = true,

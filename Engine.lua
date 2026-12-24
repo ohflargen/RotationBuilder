@@ -439,6 +439,7 @@ local function Evaluate(st, ctx)
 	end
 	-- Area spells (Consecration) against a single enemy: not worth the mana.
 	if ns.Enemies and st.id > 0 and ns.Enemies.TooFew(st.id, st.name) then
+		if ns.Enemies.SoloMana(st.id, st.name) then return no("one enemy: saving mana") end
 		return no("one enemy: area spells need " .. ns.Enemies.Settings().min .. "+")
 	end
 	-- Range. Melee abilities drop out entirely while you're at range; a shot
@@ -503,6 +504,7 @@ local function Evaluate(st, ctx)
 		local on = false
 		if b.glow then on = proc or Glowing(st.id, st.name)
 		elseif b.aura then on = PlayerHas(b.aura)
+		elseif b.pack then on = ns.Enemies and ns.Enemies.Pack() or false
 		elseif b.creature and ctx.creature then
 			for _, c in ipairs(b.creature) do if c == ctx.creature then on = true end end
 		end

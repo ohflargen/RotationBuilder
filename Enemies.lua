@@ -31,14 +31,34 @@ E.Settings = Settings
 E.AOE = {
 	[26573] = "Consecration", -- (its rank 1 ID on this client)
 	[20924] = "Consecration", -- (the ID the priority lists use)
-	[2643] = "Multi-Shot", -- Icy Veins: cleave and AoE only, never single target
+	[2643] = "Multi-Shot", -- (see SOLO_MANA: also single target, with mana to spare)
 	[25294] = "Multi-Shot", -- (the ID the priority lists use)
 	[8190] = "Magma Totem", [10587] = "Magma Totem", -- (Searing Totem is the single-target one)
 	[408341] = "Fire Nova", [8349] = "Fire Nova", -- (Forever's Fire Nova bursts from your Fire totem)
 	[779] = "Swipe", -- (druid Bear Form: hits 3 nearby enemies)
 }
 
+-- Area spells that are still worth it on one enemy, while your mana is at
+-- or above this percent. Multi-Shot has its own cooldown (shared only with
+-- Aimed Shot), so it fills the Auto Shot gaps between Arcane Shot and
+-- Summon Hawk. With a pack it comes up whatever your mana. It hits up to 3
+-- targets, so mind mobs standing next to yours. Mana hidden: it stays in.
+E.SOLO_MANA = { ["Multi-Shot"] = 50 }
+
 local function R(v) return v ~= nil and ns.Readable(v) end
+
+local function ManaPct()
+	local ok, cur, max = pcall(function() return UnitPower("player", 0), UnitPowerMax("player", 0) end)
+	if not ok or not R(cur) or not R(max) or type(cur) ~= "number" or type(max) ~= "number" or max <= 0 then return nil end
+	return cur / max * 100
+end
+E._ManaPct = ManaPct
+
+-- On one enemy: the mana an area spell needs to still come up, or nil if it never does.
+function E.SoloMana(id, name)
+	name = name or (id and not ns.IsItem(id) and ns.SpellName(id))
+	return name and E.SOLO_MANA[name] or nil
+end
 
 local aoeByName
 function E.IsAoe(id, name)
@@ -119,12 +139,25 @@ function E.Count()
 end
 
 -- Skip this step? Only for an area spell, with the rule on, when the count
--- is known and below the minimum.
+-- is known and below the minimum. One in SOLO_MANA stays in while your mana
+-- is at or above its level (or hidden).
 function E.TooFew(id, name)
 	local s = Settings()
 	if not s.on or not E.IsAoe(id, name) then return false end
 	local n = E.Count()
-	return n ~= nil and n < s.min
+	if n == nil or n >= s.min then return false end
+	local need = E.SoloMana(id, name)
+	if need then
+		local m = ManaPct()
+		if m == nil or m >= need then return false end
+	end
+	return true
+end
+
+-- A pack on you right now (known, and at or above the minimum)?
+function E.Pack()
+	local n = E.Count()
+	return n ~= nil and n >= Settings().min
 end
 
 -- Short text for the tracker ("x3"), or nil when nothing worth showing.
@@ -184,6 +217,7 @@ function E.Report()
 		"Rule: " .. (s.on and "|cff40ff40on|r" or "|cffff6060off|r") .. string.format(
 			"   area spells (%s) only with %d or more enemies on you", table.concat(names, ", "), min),
 		"  Against one enemy they're skipped, and come back as soon as a second one joins.",
+		"  Except Multi-Shot: on one enemy it stays in while your mana is at 50% or more.",
 		"  The tracker shows the count (x2, x3...) while there's more than one.",
 		"",
 		"|cffffd100What the game lets it see|r",
