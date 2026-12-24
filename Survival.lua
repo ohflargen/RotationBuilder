@@ -38,6 +38,14 @@ S.LADDER = {
 			why = "Hammer of Justice: stun the mob so your Holy Light isn't knocked back." },
 		{ id = HOLY_LIGHT, at = "low", why = "Holy Light: heal yourself." },
 	},
+	-- (`shift`: shown in Cat or Bear Form too, where the game calls heals
+	-- unusable: the icon means "shift out and cast this".)
+	DRUID = {
+		{ id = 8936, at = "danger", shift = true,
+			why = "Regrowth: a big heal now plus more over time. Shift out of Cat or Bear Form first." },
+		{ id = 774, at = "low", shift = true,
+			why = "Rejuvenation: instant and cheap, heals while you fight. Shift out of Cat or Bear Form first." },
+	},
 	-- (Healthstones are covered by the potion reminder.)
 	WARLOCK = {
 		{ id = 6789, at = "danger", target = true,
@@ -92,10 +100,11 @@ local function HasDebuff(name)
 end
 
 -- Known, off cooldown, and enough mana (unreadable answers count as yes).
-local function CanCast(id)
+local function CanCast(id, anyForm)
 	if not ns.Profiles.Knows(id) then return false end
 	local T = ns.Tracker
 	if T.OnCooldown and T.OnCooldown(id) then return false end
+	if anyForm and ns.ActiveFormSpell() then return true end -- (unusable in a form: you shift out)
 	local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
 	if fn then
 		local ok, usable = pcall(fn, ns.SpellName(id))
@@ -172,7 +181,7 @@ function S.Plan()
 	if Casting() then S.seen.why = "you were casting"; return nil end
 	local plan = {}
 	for _, rung in ipairs(ladder) do
-		if not plan[rung.at] and CanCast(rung.id)
+		if not plan[rung.at] and CanCast(rung.id, rung.shift)
 			and not (rung.target and not HostileTarget())
 			and not (rung.notWith and HasDebuff(rung.notWith)) then
 			plan[rung.at] = rung

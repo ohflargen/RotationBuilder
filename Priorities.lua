@@ -491,10 +491,13 @@ P.DRUID = {
 		{ id = 9830, w = 34, boost = { { aura = 16870, add = 60 }, { glow = true, add = 60 } },
 			note = "Shred; spend Clearcasting (Omen of Clarity) on it." },
 		{ id = 9850, w = 36, note = "Claw to build combo points." },
-		-- Bear
-		{ id = 407995, w = 80, note = "Mangle (Bear) on cooldown." },
-		{ id = 414644, w = 60, note = "Lacerate; refresh 5 stacks before they run out." },
+		-- Bear (Forever's talents, /rb dump 2026-12-23: Feral Charge row 3,
+		-- Lacerate row 4, Primal Bite row 7; Swipe only in a pack, Enemies.lua)
+		{ id = 1238122, w = 96, opener = true, note = "Feral Charge in: it also interrupts a cast." },
+		{ id = 407995, w = 80, note = "Primal Bite on cooldown: a big hit with a lot of threat." },
+		{ id = 414644, w = 60, note = "Lacerate: stack it to 5 and keep it rolling (it holds threat)." },
 		{ id = 9898, w = 50, kind = "debuff", dur = 30, note = "Demoralizing Roar." },
+		{ id = 779, w = 45, note = "Swipe with 2 or more enemies on you." },
 		{ id = 9881, w = 40, power = 35, note = "Maul at 35+ Rage." },
 	},
 }

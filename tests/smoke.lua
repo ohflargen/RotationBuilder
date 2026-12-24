@@ -70,7 +70,13 @@ local names = { [772] = "Rend", [78] = "Heroic Strike", [1464] = "Slam", [124019
 	[20271] = "Judgement", [26573] = "Consecration", [24275] = "Hammer of Wrath", [20925] = "Holy Shield",
 	[10333] = "Holy Strike", [679] = "Holy Strike", [1311649] = "Seal of Fury", [465] = "Devotion Aura", [19742] = "Blessing of Wisdom",
 	-- shaman (DoT and totem lists are looked up early by the tracker)
-	[8050] = "Flame Shock", [3599] = "Searing Totem", [8071] = "Stoneskin Totem", [8075] = "Strength of Earth Totem", [8512] = "Windfury Totem" }
+	[8050] = "Flame Shock", [3599] = "Searing Totem", [8071] = "Stoneskin Totem", [8075] = "Strength of Earth Totem", [8512] = "Windfury Totem",
+	-- druid (forms, DoTs and stacking debuffs are looked up early by the tracker)
+	[5176] = "Wrath", [8921] = "Moonfire", [2912] = "Starfire", [5570] = "Insect Swarm", [24858] = "Moonkin Form",
+	[768] = "Cat Form", [1082] = "Claw", [9904] = "Rake", [1079] = "Rip", [31018] = "Ferocious Bite", [1322605] = "Shifting Power",
+	[5487] = "Bear Form", [9634] = "Dire Bear Form", [6808] = "Maul", [1735] = "Demoralizing Roar", [779] = "Swipe",
+	[1238122] = "Feral Charge", [1328617] = "Lacerate", [414644] = "Lacerate", [407995] = "Primal Bite",
+	[8936] = "Regrowth", [774] = "Rejuvenation" }
 local mockSpec = "Arms"
 function IsShiftKeyDown() return false end
 C_Spell = { GetSpellName = function(id) return names[id] end, GetSpellTexture = function(id) return id end }
@@ -518,6 +524,46 @@ do
 end
 IsPlayerSpell = nil
 print("  talent gating ok")
+-- druid: Cat and Bear are both Feral, so the rotation follows the form
+print("== druid")
+do
+	UnitClass = function() return "Druid", "DRUID" end
+	local form -- the active form's spell ID, nil in caster form
+	GetNumShapeshiftForms = function() return 2 end
+	GetShapeshiftFormInfo = function(i)
+		local id = (i == 1) and 5487 or 768
+		return "icon", form == id, true, id
+	end
+	IsPlayerSpell = function() return true end
+	local da, _, dm = ns.Presets.Install()
+	assert(da == 14 and #dm == 0, "druid presets: " .. tostring(da) .. " added, " .. #dm .. " missing")
+	ns.Profiles.SetAuto(true)
+	local function at(lvl, spec) level = lvl; mockSpec = spec; return ns.Profiles.ActiveName() end
+	assert(at(12, "No spec") == "Moonfire & Wrath", "caster form at 12")
+	form = 5487
+	assert(at(12, "No spec") == "Bear: Maul", "Bear Form at 12: the Bear rotation, got " .. tostring(at(12, "No spec")))
+	assert(at(32, "Feral") == "Bear: Feral Charge", "in Bear Form, Bear beats a higher-level Cat rotation")
+	form = 768
+	assert(at(20, "Feral") == "Cat: Claw & Rip", "Cat at 20, got " .. tostring(at(20, "Feral")))
+	assert(at(32, "Feral") == "Cat: Ferocious Bite", "Cat at 32")
+	form = nil
+	assert(at(32, "Feral") == "Cat: Ferocious Bite", "caster form: Cat (its first step shifts you)")
+	assert(at(40, "Balance") == "Balance: Moonkin", "Balance at 40")
+	assert(ns.Profiles.Get("Bear: Maul").form == "bear", "installed with its form")
+	-- a form step is done while you're in that form
+	form = 768; assert(ns.Tracker.BuffUp(768), "in Cat Form: the Cat Form step is skipped")
+	form = nil; assert(not ns.Tracker.BuffUp(768), "caster form: shift into Cat")
+	form = 5487; assert(not ns.Tracker.BuffUp(768), "Bear Form: Cat Form is still to do")
+	-- Lacerate stacks to 5: never a DoT to wait on; Rip and Rake are
+	assert(not ns.Tracker.IsDot(1328617) and ns.Tracker.IsDot(1079) and ns.Tracker.IsDot(9904), "Lacerate stacks, Rip waits")
+	-- survival: heals show in a form (you shift out to cast them)
+	assert(ns.Survival.LADDER.DRUID[1].shift and ns.Survival.LADDER.DRUID[2].id == 774, "druid survival ladder")
+	form = nil
+	GetNumShapeshiftForms, GetShapeshiftFormInfo, IsPlayerSpell = nil, nil, nil
+	UnitClass = function() return "Warlock", "WARLOCK" end
+	mockSpec = "Affliction"
+	print("  druid forms ok")
+end
 -- known-only view when the window is closed, all steps when it's open
 do
 	local T = ns.Tracker

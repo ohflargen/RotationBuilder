@@ -35,6 +35,7 @@ E.AOE = {
 	[25294] = "Multi-Shot", -- (the ID the priority lists use)
 	[8190] = "Magma Totem", [10587] = "Magma Totem", -- (Searing Totem is the single-target one)
 	[408341] = "Fire Nova", [8349] = "Fire Nova", -- (Forever's Fire Nova bursts from your Fire totem)
+	[779] = "Swipe", -- (druid Bear Form: hits 3 nearby enemies)
 }
 
 local function R(v) return v ~= nil and ns.Readable(v) end

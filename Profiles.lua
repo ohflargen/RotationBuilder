@@ -110,25 +110,31 @@ function P.ForLevel(level)
 	local spec = ns.PlaySpec()
 	-- Highest level wins, then spec-specific, then item versions (only usable
 	-- while you carry the items), then alphabetical.
-	local best, bestKey
-	for name, prof in pairs(Store()) do
-		local m = prof.minLevel
-		-- (an empty rotation, one you made and never filled in, is never picked)
-		local usable = (prof.spec == nil or prof.spec == spec) and #(prof.spells or {}) > 0
-			and #P.MissingSpells(prof) == 0
-		if m and m <= level and usable then
-			local key = { m, prof.spec and 1 or 0, prof.items and 1 or 0 }
-			local better = not bestKey
-			if not better then
-				for i = 1, 3 do
-					if key[i] ~= bestKey[i] then better = key[i] > bestKey[i]; break end
-					if i == 3 then better = name < best end
+	-- A druid in Bear Form gets a Bear rotation (form = "bear") whenever one
+	-- fits, even over a higher-level Cat one; else the usual pick.
+	local function Pick(bearOnly)
+		local best, bestKey
+		for name, prof in pairs(Store()) do
+			local m = prof.minLevel
+			-- (an empty rotation, one you made and never filled in, is never picked)
+			local usable = (prof.spec == nil or prof.spec == spec) and #(prof.spells or {}) > 0
+				and #P.MissingSpells(prof) == 0 and ns.FormFits(prof.form)
+				and (not bearOnly or prof.form == "bear")
+			if m and m <= level and usable then
+				local key = { m, prof.spec and 1 or 0, prof.items and 1 or 0 }
+				local better = not bestKey
+				if not better then
+					for i = 1, 3 do
+						if key[i] ~= bestKey[i] then better = key[i] > bestKey[i]; break end
+						if i == 3 then better = name < best end
+					end
 				end
+				if better then best, bestKey = name, key end
 			end
-			if better then best, bestKey = name, key end
 		end
+		return best
 	end
-	return best
+	return (ns.InBearForm() and Pick(true)) or Pick(false)
 end
 
 function P.ActiveName()

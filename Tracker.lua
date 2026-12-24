@@ -605,14 +605,19 @@ local SEED_DOTS = {
 	[772] = 9,                                        -- Rend
 	[589] = 18, [8921] = 9, [5570] = 12, [1978] = 15, -- SW: Pain, Moonfire, Insect Swarm, Serpent Sting
 	[8050] = 12,                                      -- Flame Shock
+	[9904] = 9, [1079] = 12, [1735] = 30,             -- Rake, Rip, Demoralizing Roar (IDs Forever has)
 }
+-- Debuffs that stack (Lacerate, up to 5): never treated as a DoT to wait on,
+-- or the rotation would stop at one stack.
+local STACKING = { 1328617, 414644 } -- Lacerate (Forever talent)
 local DEFAULT_DURATION = 12
-local seedNames -- name -> base duration
+local seedNames, stackNames -- name -> base duration; name -> true
 
 local function Seeds()
 	if not seedNames then
-		seedNames = {}
+		seedNames, stackNames = {}, {}
 		for id, dur in pairs(SEED_DOTS) do seedNames[ns.SpellName(id)] = dur end
+		for _, id in ipairs(STACKING) do stackNames[ns.SpellName(id)] = true end
 	end
 	return seedNames
 end
@@ -620,6 +625,7 @@ end
 local function IsDot(id)
 	if ns.IsItem(id) then return false end
 	local name = ns.SpellName(id)
+	if Seeds() and stackNames[name] then return false end
 	return Seeds()[name] ~= nil or (ns.db.dots and ns.db.dots[name]) or false
 end
 Tracker.IsDot = IsDot
@@ -711,7 +717,7 @@ local function LearnDot(id)
 	C_Timer.After(0.8, function()
 		if TargetKey() ~= key then return end
 		local up, dur = MyDebuffOnTarget(name)
-		if up then
+		if up and not (Seeds() and stackNames[name]) then
 			ns.db.dots = ns.db.dots or {}
 			ns.db.dotDur = ns.db.dotDur or {}
 			if not IsDot(id) then
@@ -930,8 +936,24 @@ local function CastBuffUp(id, name)
 	return GetTime() - t < secs
 end
 
+-- Druid forms: a form step is skipped while you're in that form (casting it
+-- again would shift you out). The game tells which form is active.
+local FORMS = { 768, 5487, 9634, 24858 } -- Cat, Bear, Dire Bear, Moonkin
+local formNames
+local function InThatForm(name)
+	if not formNames then
+		formNames = {}
+		for _, f in ipairs(FORMS) do formNames[ns.SpellName(f)] = true end
+	end
+	if not formNames[name] then return nil end
+	local active = ns.ActiveFormSpell()
+	return active ~= nil and ns.SpellName(active) == name
+end
+
 local function BuffUp(id)
 	if not id or ns.IsItem(id) then return false end
+	local inForm = InThatForm(ns.SpellName(id))
+	if inForm ~= nil then return inForm end
 	if not buffNames then
 		buffNames = {}
 		for _, b in ipairs(SELF_BUFFS) do buffNames[ns.SpellName(b)] = true end
@@ -2234,6 +2256,13 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 	elseif event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" or event == "SPELL_UPDATE_USABLE"
 		or event == "SPELL_UPDATE_COOLDOWN" or event == "UPDATE_SHAPESHIFT_FORM" then
 		if event == "UNIT_AURA" and unit == "player" then Tracker.UpdateWatch() end
+		-- A druid shifting into or out of Bear Form: auto-switch may now pick
+		-- the Bear (or Cat) rotation.
+		if event == "UPDATE_SHAPESHIFT_FORM" and ns.Profiles.AutoEnabled() and not Priority()
+			and ns.Profiles.ActiveName() ~= Tracker.lastActive then
+			Tracker.Refresh(true)
+			return
+		end
 		if event == "PLAYER_TARGET_CHANGED" then Render() end -- (wakes up / rests)
 		-- Ran out of mana for the step, or have it again: melee <-> spell.
 		if event == "SPELL_UPDATE_USABLE" and #Tracker.seq > 0 and Starved() ~= (Tracker.oom or false) then Render() end

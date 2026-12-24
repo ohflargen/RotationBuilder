@@ -74,6 +74,68 @@ local PICKS = {
 				{ "Elemental Focus", 1 }, { "Convection", 4 },
 			} },
 	},
+	-- (from Forever's tooltips, /rb dump of a level 20 druid, 2026-12-23. The
+	-- tree: Balance left, Feral middle, Restoration right; Heart of the Wild
+	-- and Naturalist sit in Restoration's first two rows on this client.)
+	DRUID = {
+		{ spec = "feral", label = "Feral", specLabel = "Feral", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"One build for both forms: Cat for questing (no drinking between pulls), Bear when a group needs a tank. Thick Hide 3 early: more armor in either form.",
+				"Genesis: on Forever it makes all your periodic damage and healing stronger, so your Rake, Rip and Lacerate bleeds and your Rejuvenation too. Icy Veins only takes it at the very end.",
+				"Feral Swiftness 2 at 20-21: 30% faster in Cat Form before you have Travel Form, and 4% dodge.",
+				"Savage Fury 2 (+20% to Claw, Rake, Shred, Maul and Swipe) at 22-23, then Sharpened Claws (crit), Feral Charge (Bear: charge in, interrupt) and Predatory Strikes.",
+				"Leader of the Pack and Natural Instinct at 32-34: Natural Instinct also adds 25% of your Intellect to your healing, so you can still heal yourself or a group between forms.",
+				"Rend and Tear 5 (+20% on bleeding targets) at 37-41: Rake, Rip and Lacerate keep the target bleeding. Then Shifting Power (Cat: mana into Energy) and Primal Bite (Bear) at 42-43; Lacerate (Bear) at 35.",
+				"After 43, Restoration's first rows: Heart of the Wild (+10% Strength in Cat, +20% Stamina in Bear) and Naturalist. The last point is the Starlight Wrath you already have.",
+			},
+			steps = {
+				{ "Ferocity", 5 }, { "Thick Hide", 3 }, { "Genesis", 2 },
+				{ "Feral Swiftness", 2 }, { "Savage Fury", 2 }, { "Sharpened Claws", 2 }, { "Feral Charge", 1 },
+				{ "Predatory Strikes", 3 }, { "Blood Frenzy", 2 }, { "Leader of the Pack", 1 },
+				{ "Natural Instinct", 2 }, { "Lacerate", 1 }, { "Predatory Discipline", 1 }, { "Rend and Tear", 5 },
+				{ "Shifting Power", 1 }, { "Primal Bite", 1 },
+				-- 44-60
+				{ "Heart of the Wild", 5 }, { "Naturalist", 5 }, { "Genesis", 5 }, { "Nature's Majesty", 2 },
+				{ "Furor", 1 }, { "Starlight Wrath", 1 },
+			} },
+		{ spec = "balance", label = "Balance", specLabel = "Balance", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Mana first: Starlight Wrath 5 (Wrath faster and half the mana) and Moonglow 3 (cheaper damage spells) by 17, so you drink less while leveling.",
+				"Nature's Reach (hit), Nature's Splendor (longer Moonfire) and Moon and Stars (stronger Moonfire) at 18-22; Insect Swarm at 25.",
+				"Vengeance 5 (bigger crits), Nature's Grace and Eclipse at 26-34, then Nature's Majesty and Genesis so Moonkin Form lands at 40, the earliest it can.",
+				"No Dreamstate: it only helps when you Innervate someone else.",
+				"After 40, Restoration's first rows: Heart of the Wild (+10% Intellect), Reflection (mana regeneration while casting), Naturalist and Nature's Focus (fewer pushbacks when hit).",
+			},
+			steps = {
+				{ "Starlight Wrath", 5 }, { "Moonglow", 3 }, { "Nature's Reach", 2 }, { "Nature's Splendor", 1 },
+				{ "Moon and Stars", 2 }, { "Genesis", 2 }, { "Insect Swarm", 1 }, { "Vengeance", 5 },
+				{ "Nature's Grace", 1 }, { "Eclipse", 3 }, { "Nature's Majesty", 2 }, { "Genesis", 5 },
+				{ "Moonkin Form", 1 },
+				-- 41-60
+				{ "Heart of the Wild", 5 }, { "Reflection", 3 }, { "Naturalist", 5 }, { "Nature's Focus", 5 },
+				{ "Improved Starfire", 2 },
+			} },
+		{ spec = "restoration", label = "Restoration", specLabel = "Restoration", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"A healer who levels in groups. Icy Veins' Restoration leveling build spends its first 20 points in Balance; this one heals from the start.",
+				"Heart of the Wild 5 (+10% Intellect) and Reflection 3 (50% of your mana regeneration keeps going while you cast) by 17: more mana for long dungeons.",
+				"Bloom at 20 (Rejuvenation and Regrowth end with an extra heal), Gift of Nature 5 (+10% healing), Swiftmend at 26, Improved Rejuvenation.",
+				"Nature's Swiftness at 30, Living Spirit (+15% Spirit, so Bloom heals more), Improved Regrowth, and Wild Growth (a group heal) at 40, the earliest it can.",
+				"After 40: Nature's Focus (fewer pushbacks when hit), Genesis (stronger heals over time), Naturalist, Tranquil Spirit, Subtlety (less threat from heals).",
+			},
+			steps = {
+				{ "Heart of the Wild", 5 }, { "Reflection", 3 }, { "Naturalist", 2 }, { "Bloom", 1 },
+				{ "Gift of Nature", 5 }, { "Swiftmend", 1 }, { "Improved Rejuvenation", 3 },
+				{ "Nature's Swiftness", 1 }, { "Living Spirit", 3 }, { "Tranquil Spirit", 1 },
+				{ "Improved Regrowth", 5 }, { "Wild Growth", 1 },
+				-- 41-60
+				{ "Nature's Focus", 5 }, { "Genesis", 5 }, { "Naturalist", 5 }, { "Tranquil Spirit", 5 },
+				{ "Subtlety", 3 },
+			} },
+	},
 	-- (from Forever's tooltips, /rb dump of a level 16 Affliction warlock, 2026-12-23)
 	WARLOCK = {
 		{ spec = "affliction", label = "Affliction", specLabel = "Affliction", leveling = true,

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.38.0"
+ns.VERSION = "0.39.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -131,6 +131,35 @@ end
 ns.WEAPON_SPEC = {
 	PALADIN = { shield = "Protection", twohand = "Retribution" },
 }
+-- Druids: Cat and Bear are both Feral, so the rotation follows the form
+-- you're in (a preset with form = "bear" applies only in Bear Form, one with
+-- form = "cat" only outside it). The form's name is compared, so Dire Bear
+-- Form counts as Bear.
+local BEAR_FORMS = { 5487, 9634 } -- Bear Form, Dire Bear Form
+function ns.ActiveFormSpell()
+	if not (GetNumShapeshiftForms and GetShapeshiftFormInfo) then return nil end
+	local okN, n = pcall(GetNumShapeshiftForms)
+	if not okN or not ns.Readable(n) or type(n) ~= "number" then return nil end
+	for i = 1, n do
+		local ok, _, active, _, spellID = pcall(GetShapeshiftFormInfo, i)
+		if ok and ns.Readable(active) and active and ns.Readable(spellID) then return spellID end
+	end
+end
+function ns.InBearForm()
+	local id = ns.ActiveFormSpell()
+	if not id then return false end
+	local name = ns.SpellName(id)
+	for _, b in ipairs(BEAR_FORMS) do
+		if ns.SpellName(b) == name then return true end
+	end
+	return false
+end
+function ns.FormFits(form)
+	if form == "bear" then return ns.InBearForm() end
+	if form == "cat" then return not ns.InBearForm() end
+	return true
+end
+
 -- The specs of a class ("Elemental", "Enhancement", "Restoration"), from its
 -- talent builds (TalentPlans.lua) and WEAPON_SPEC.
 function ns.ClassSpecs(class)

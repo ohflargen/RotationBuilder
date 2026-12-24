@@ -340,6 +340,99 @@ P.WARLOCK = {
 	},
 }
 
+-- Druid: RotationBuilder's own, from Forever's tooltips (/rb dump of a
+-- level 20 druid, 2026-12-23). Cat and Bear are both Feral, so Bear
+-- rotations carry form = "bear": auto-switch uses them while you're in Bear
+-- Form and goes back to Cat when you shift out. A form step is skipped while
+-- you're already in that form. Cat abilities can't be used outside Cat Form
+-- (and Bear ones outside Bear), so the tracker skips them there.
+-- Mark of the Wild and Thorns live in the watch row.
+local WRATH, MOONFIRE, STARFIRE, INSECT_SWARM = 5176, 8921, 2912, 5570
+local MOONKIN_FORM = 24858
+local CAT_FORM, CLAW, RAKE, RIP, BITE = 768, 1082, 9904, 1079, 31018
+-- Shifting Power (Forever, Feral row 7): 40 Energy for mana, 8 sec cooldown.
+-- It goes right after a finisher, when your Energy is low.
+local SHIFTING_POWER = 1322605
+local BEAR_FORM, MAUL, DEMO_ROAR, SWIPE = 5487, 6808, 1735, 779
+-- Forever's Feral talents: Feral Charge (row 3), Lacerate (row 4, stacks to
+-- 5), Primal Bite (row 7, Bear: big hit and threat, 6 sec cooldown).
+local FERAL_CHARGE, LACERATE, PRIMAL_BITE = 1238122, 1328617, 407995
+local BEAR_NOTE = " Swipe only shows with 2 or more enemies on you (/rb aoe)."
+
+P.DRUID = {
+	{
+		name = "Wrath", minLevel = 1,
+		spells = { WRATH }, loopFrom = 1,
+		notes = "Wrath until the mob dies. Heal yourself with Healing Touch between pulls.",
+	},
+	{
+		name = "Moonfire & Wrath", minLevel = 4,
+		spells = { MOONFIRE, WRATH, WRATH }, loopFrom = 1,
+		notes = "Moonfire, then Wrath; the tracker brings Moonfire back when it wears off. Rejuvenation on yourself if a mob reaches you.",
+	},
+	{
+		name = "Bear: Maul", minLevel = 10, form = "bear",
+		spells = { DEMO_ROAR, SWIPE, MAUL }, loopFrom = 1,
+		notes = "Shows while you're in Bear Form. Demoralizing Roar (skipped while it's on the target), then Maul whenever you have the Rage. Growl if a mob turns on someone else." .. BEAR_NOTE,
+	},
+	{
+		name = "Bear: Feral Charge", minLevel = 26, spec = "Feral", form = "bear",
+		spells = { FERAL_CHARGE, DEMO_ROAR, SWIPE, MAUL }, loopFrom = 2,
+		notes = "Feral Charge in (Feral talent: it also interrupts a cast), Demoralizing Roar, then Maul." .. BEAR_NOTE,
+	},
+	{
+		name = "Bear: Lacerate", minLevel = 35, spec = "Feral", form = "bear",
+		spells = { FERAL_CHARGE, DEMO_ROAR, LACERATE, SWIPE, MAUL, LACERATE, MAUL }, loopFrom = 2,
+		notes = "Lacerate (Feral talent) stacks up to 5 times and holds threat; keep stacking it between Mauls." .. BEAR_NOTE,
+	},
+	{
+		name = "Bear: Primal Bite", minLevel = 43, spec = "Feral", form = "bear",
+		spells = { FERAL_CHARGE, DEMO_ROAR, PRIMAL_BITE, LACERATE, SWIPE, MAUL, LACERATE, MAUL }, loopFrom = 2,
+		notes = "Primal Bite (Feral talent) on cooldown: a big hit with a lot of threat. Lacerate stacks between, Maul with spare Rage." .. BEAR_NOTE,
+	},
+	{
+		name = "Cat: Claw & Rip", minLevel = 20, spec = "Feral",
+		spells = { CAT_FORM, CLAW, CLAW, CLAW, RIP }, loopFrom = 2,
+		notes = "Cat Form, three Claws, then Rip (skipped while it bleeds). Shift out to heal between pulls: Cat Form comes back as the first step.",
+	},
+	{
+		name = "Cat: Rake & Rip", minLevel = 24, spec = "Feral",
+		spells = { CAT_FORM, RAKE, CLAW, CLAW, CLAW, RIP }, loopFrom = 2,
+		notes = "Rake and Rip bleed (each skipped while it's up), Claw builds combo points. Shred hits harder but needs you behind the mob, so it's for groups.",
+	},
+	{
+		name = "Cat: Ferocious Bite", minLevel = 32, spec = "Feral",
+		spells = { CAT_FORM, RAKE, CLAW, CLAW, CLAW, CLAW, RIP, CLAW, CLAW, CLAW, CLAW, BITE }, loopFrom = 2,
+		notes = "Rake, four Claws, Rip; while Rip still bleeds, four more Claws and Ferocious Bite.",
+	},
+	{
+		name = "Cat: Shifting Power", minLevel = 42, spec = "Feral",
+		spells = { CAT_FORM, RAKE, CLAW, CLAW, CLAW, CLAW, RIP, SHIFTING_POWER, CLAW, CLAW, CLAW, CLAW, BITE, SHIFTING_POWER },
+		loopFrom = 2,
+		notes = "Shifting Power (Feral talent) right after each finisher, when your Energy is low: 40 Energy for mana. Skipped while it recharges.",
+	},
+	{
+		name = "Balance: Starfire Opener", minLevel = 20, spec = "Balance",
+		spells = { STARFIRE, MOONFIRE, WRATH }, loopFrom = 2,
+		notes = "Open from range with Starfire (slow, big), then Moonfire and Wraths. Entangling Roots a mob that reaches you, and step back.",
+	},
+	{
+		name = "Balance: Insect Swarm", minLevel = 25, spec = "Balance",
+		spells = { STARFIRE, MOONFIRE, INSECT_SWARM, WRATH }, loopFrom = 2,
+		notes = "Starfire to open, then keep Moonfire and Insect Swarm (Balance talent) up and Wrath in between.",
+	},
+	{
+		name = "Balance: Eclipse", minLevel = 34, spec = "Balance",
+		spells = { STARFIRE, MOONFIRE, INSECT_SWARM, WRATH, WRATH, STARFIRE, STARFIRE }, loopFrom = 2,
+		notes = "With Eclipse (Balance talent), Wraths make your next two Starfires faster: two Wraths, two Starfires, DoTs kept up.",
+	},
+	{
+		name = "Balance: Moonkin", minLevel = 40, spec = "Balance",
+		spells = { MOONKIN_FORM, STARFIRE, MOONFIRE, INSECT_SWARM, WRATH, WRATH, STARFIRE, STARFIRE }, loopFrom = 3,
+		notes = "Moonkin Form (skipped while you're in it), then the Eclipse loop. You can't heal in Moonkin Form: shift out first.",
+	},
+}
+
 -- Hunter: built from the Icy Veins "WoW Forever" Beast Mastery priority
 -- (Hunter's Mark before the pull, pet in first, keep Serpent Sting up, Summon
 -- Hawk on cooldown keeping 2 hawks, Aimed Shot on cooldown, Arcane Shot while
@@ -615,6 +708,10 @@ function P.Upgrade()
 			prof.minLevel = def.minLevel -- the old suggested level, never changed by you
 			n = n + 1
 		end
+		if prof and prof.preset and prof.form ~= def.form then
+			prof.form = def.form
+			n = n + 1
+		end
 		if prof and prof.preset then
 			local expect = Installed(def.spells)
 			local same = Matches(prof, expect)
@@ -680,6 +777,7 @@ function P.Install(only)
 				local prof = ns.Profiles.Get(name)
 				prof.minLevel = def.minLevel
 				prof.spec = def.spec
+				prof.form = def.form
 				prof.notes = def.notes
 				prof.optional = OptionalSet(def)
 				prof.loopFrom = math.min(def.loopFrom or 1, math.max(#spells, 1))
@@ -802,7 +900,7 @@ function P.MakeItemVersion(baseName)
 	local names = {}
 	for _, item in ipairs(items) do names[#names + 1] = ns.SpellName(-item) end
 	prof.items = true
-	prof.minLevel, prof.spec, prof.optional = base.minLevel, base.spec, base.optional
+	prof.minLevel, prof.spec, prof.optional, prof.form = base.minLevel, base.spec, base.optional, base.form
 	prof.loop, prof.resetOnCombatEnd = base.loop, base.resetOnCombatEnd
 	prof.loopFrom = math.min((base.loopFrom or 1) + #items, #prof.spells)
 	prof.notes = "Opens with " .. table.concat(names, ", ") .. " (long cooldowns, so once per fight), then "
