@@ -140,22 +140,32 @@ end
 --   { name, rank (the rank this point gives), target, level, unspent, offPlan }
 -- or nil when there is no plan for your class, the plan is done, or the
 -- talent tree can't be read.
--- How well your spent points fit a plan: points the plan also takes, and
--- whether any point is outside it (a talent it never takes, or more ranks).
+-- How well your spent points fit a plan: points the plan also takes,
+-- whether any point is outside it (a talent it never takes, or more ranks),
+-- and of your points, how many the plan takes by your level (onTime: 5 in
+-- Concussion fit Elemental, which takes them at 10, better than an
+-- Enhancement build that takes them at 45).
 local function Fit(tree, plan)
-	local want = {}
+	local want, due = {}, {}
 	for _, s in ipairs(plan.steps) do
 		local t = Find(tree, s[1])
 		if t then want[t] = math.max(want[t] or 0, s[2]) end
 	end
-	local score, off = 0, false
+	local byNow = (UnitLevel("player") or 0) - FIRST_LEVEL + 1
+	for i, r in ipairs(T.PathRows(plan)) do
+		if i > byNow then break end
+		local t = Find(tree, r.name)
+		if t then due[t] = math.max(due[t] or 0, r.rank) end
+	end
+	local score, off, onTime = 0, false, 0
 	for _, t in pairs(tree) do
 		if t.rank > 0 then
 			if not want[t] or t.rank > want[t] then off = true end
 			score = score + math.min(t.rank, want[t] or 0)
+			onTime = onTime + math.min(t.rank, due[t] or 0)
 		end
 	end
-	return score, off
+	return score, off, onTime
 end
 
 -- The spec your spent points fit best ("Holy"), or nil with none spent.
@@ -165,12 +175,16 @@ function T.SpecFromPoints()
 	local tree = T.ReadTree()
 	if not tree then return nil end
 	local _, class = UnitClass("player")
-	local best, bestScore, bestOff
+	local best, bestScore, bestOff, bestOnTime
 	for _, plan in ipairs(ns.TalentPlans and ns.TalentPlans[class or ""] or {}) do
-		local score, off = Fit(tree, plan)
-		if score > 0 and (not best or (off ~= bestOff and not off) or (off == bestOff and score > bestScore)) then
-			best, bestScore, bestOff = plan, score, off
-		end
+		local score, off, onTime = Fit(tree, plan)
+		local better
+		if score == 0 then better = false
+		elseif not best then better = true
+		elseif off ~= bestOff then better = not off
+		elseif score ~= bestScore then better = score > bestScore
+		else better = onTime > bestOnTime end
+		if better then best, bestScore, bestOff, bestOnTime = plan, score, off, onTime end
 	end
 	return best and (best.specLabel or best.spec) or nil
 end
@@ -184,7 +198,8 @@ function T.Source(plan)
 end
 
 -- The plan you're following: the best fit with nothing off-plan; on a tie
--- (nothing spent yet) your spec first, then RotationBuilder's own pick
+-- the one that takes your points by your level, then (nothing spent yet)
+-- your spec, then RotationBuilder's own pick
 -- (TalentPicks.lua), then leveling builds before finished ones, then the
 -- class's default levelling spec.
 -- Returns plan, offPlan (true when no plan fits all your points).
@@ -204,17 +219,18 @@ function T.Plan(tree)
 	end
 	local spec = Norm(forced or ns.GetSpec())
 	local default = ns.Priorities and ns.Priorities.DEFAULT_SPEC and ns.Priorities.DEFAULT_SPEC[class]
-	local best, bestScore, bestOff, bestRank
+	local best, bestScore, bestOff, bestOnTime, bestRank
 	for _, plan in ipairs(plans) do
-		local score, off = Fit(tree, plan)
+		local score, off, onTime = Fit(tree, plan)
 		local rank = (Norm(plan.spec) == spec and 8 or 0) + (plan.pick and 4 or 0) + (plan.leveling ~= false and 2 or 0)
 			+ (plan.spec == default and 1 or 0)
 		local better
 		if not best then better = true
 		elseif off ~= bestOff then better = not off
 		elseif score ~= bestScore then better = score > bestScore
+		elseif onTime ~= bestOnTime then better = onTime > bestOnTime
 		else better = rank > bestRank end
-		if better then best, bestScore, bestOff, bestRank = plan, score, off, rank end
+		if better then best, bestScore, bestOff, bestOnTime, bestRank = plan, score, off, onTime, rank end
 	end
 	return best, bestOff
 end

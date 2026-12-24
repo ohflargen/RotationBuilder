@@ -434,10 +434,19 @@ P.SHAMAN = {
 		notes = "Searing Totem and Strength of Earth Totem, Flame Shock on the target, Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 	{
+		-- (RotationBuilder's build takes Stormstrike at 25; Forever's Stormstrike
+		-- makes the next Earth Shock or Lightning Bolt hit 20% harder)
+		name = "Enhancement: Stormstrike", minLevel = 25, spec = "Enhancement", added = true,
+		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK }, loopFrom = 1,
+		notes = "Searing Totem and Strength of Earth Totem, Flame Shock on the target, then Stormstrike (talent) and Earth Shock right after it: Stormstrike makes that Earth Shock hit 20% harder." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+	},
+	{
 		name = "Enhancement: Windfury", minLevel = 32, spec = "Enhancement",
 		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK },
 		optional = { STORMSTRIKE }, loopFrom = 1,
-		notes = "Searing, Strength of Earth and Windfury Totems, Flame Shock, Stormstrike (talent, once you have it) on cooldown, then Earth Shock: Stormstrike makes it hit harder." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+		notes = "Searing, Strength of Earth and Windfury Totems, Flame Shock, Stormstrike (talent, once you have it) on cooldown, then Earth Shock: Stormstrike makes it hit harder."
+			.. " From 35, Maelstrom Weapon (talent): at 5 stacks your Lightning Bolt is fast, cheap and 75% stronger; cast it then, ideally right after Stormstrike."
+			.. " Rage of the Farseer (talent, 40) on tougher fights: 30% attack speed for 25 sec." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 }
 

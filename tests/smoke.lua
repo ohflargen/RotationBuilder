@@ -671,7 +671,7 @@ do
 	end
 	local sa, _, sm = ns.Presets.Install()
 	print("shaman added", sa, "missing", table.concat(sm, ","))
-	assert(sa == 7 and #sm == 0, "7 shaman presets")
+	assert(sa == 8 and #sm == 0, "8 shaman presets")
 	local knows = {}
 	IsPlayerSpell = function(id) return knows[id] or false end
 	ns.knownByName = nil
@@ -692,6 +692,12 @@ do
 	level = 12
 	assert(ns.Profiles.ActiveName() == "Searing & Flame Shock", "level 12: Searing & Flame Shock")
 	mockSpec = "Enhancement"
+	level = 26
+	assert(ns.Profiles.ActiveName() == "Enhancement: Shocks", "26 without Stormstrike: Shocks")
+	knows[17364] = true
+	assert(ns.Profiles.ActiveName() == "Enhancement: Stormstrike", "Stormstrike learned at 25+: Enhancement: Stormstrike")
+	knows[17364] = nil
+	assert(ns.Enemies.IsAoe(408341) and ns.Enemies.IsAoe(10587), "Fire Nova and Magma Totem are area spells")
 	level = 34
 	knows[8512] = true
 	print("shaman 34 Enhancement:", ns.Profiles.ActiveName())
@@ -1764,6 +1770,18 @@ do
 	SlashCmdList.ROTATIONBUILDER("spec talents")
 	assert(ns.ForcedSpec() == nil and TL.Next().spec == "Elemental", "/rb spec talents: back to the points")
 	ns.db.specBy[ns.CharKey()] = oldSpecBy
+	-- Mira (level 21, Enhancement): RotationBuilder's build, Ancestral Knowledge 3 next
+	tabs[2][#tabs[2] + 1] = "Anticipation"
+	ranks = {}
+	local oldLevel = level
+	level = 21
+	set("Thundering Strikes", 5); set("Mental Dexterity", 3); set("Ancestral Knowledge", 2)
+	set("Shamanistic Focus", 1); set("Anticipation", 1)
+	n = TL.Next()
+	assert(n.source == "RotationBuilder's Enhancement leveling build" and n.name == "Ancestral Knowledge" and n.rank == 3,
+		"Mira: our Enhancement build, got " .. tostring(n.source) .. " " .. tostring(n.name))
+	level = oldLevel
+	ranks = {}
 	-- a Beast Mastery hunter: RotationBuilder's own build wins over Icy Veins'
 	UnitClass = function() return "Hunter", "HUNTER" end
 	tabs = {

@@ -435,15 +435,22 @@ P.SHAMAN = {
 		{ id = 15208, w = 30, note = "Lightning Bolt: main filler." },
 		{ id = 10414, w = 25, note = "Earth Shock (moving / before Lightning Bolt ranks up)." },
 	},
+	-- Checked against Forever's tooltips (/rb dump, 2026-12-23): Stormstrike
+	-- makes your next Earth Shock or Lightning Bolt hit 20% harder, so it
+	-- comes before Earth Shock; Magma Totem and Fire Nova are area spells
+	-- (packs only, see Enemies.lua), Searing Totem is the single-target one;
+	-- Fire Nova is spell 408341 on this client.
 	enhancement = {
 		SH_SHIELD,
-		{ id = 10587, w = 88, kind = "totem", slot = 1, dur = 20, note = "Magma Totem if it's not active (Searing if mana is tight)." },
-		{ id = 10438, w = 87, kind = "totem", slot = 1, dur = 55, note = "Searing Totem (before Magma)." },
+		{ id = 10587, w = 88, kind = "totem", slot = 1, dur = 20, note = "Magma Totem in a pack." },
+		{ id = 10438, w = 87, kind = "totem", slot = 1, dur = 55, note = "Searing Totem (Fire)." },
+		{ id = 8075, w = 84, kind = "totem", slot = 2, dur = 300, note = "Strength of Earth Totem (Earth)." },
+		{ id = 8512, w = 83, kind = "totem", slot = 4, dur = 120, note = "Windfury Totem (Air)." },
 		SH_FLAME,
-		{ id = 17364, w = 85, note = "Stormstrike on cooldown." },
+		{ id = 17364, w = 85, note = "Stormstrike on cooldown: your next Earth Shock or Lightning Bolt hits 20% harder." },
 		{ id = 15208, w = 92, glow = true, note = "Lightning Bolt with 5 Maelstrom Weapon stacks." },
-		{ id = 10414, w = 60, note = "Earth Shock." },
-		{ id = 8349, w = 50, note = "With a Fire Totem active." },
+		{ id = 10414, w = 60, note = "Earth Shock, best right after Stormstrike." },
+		{ id = L(408341, 8349), w = 50, note = "Fire Nova in a pack, with a Fire Totem down." },
 	},
 }
 

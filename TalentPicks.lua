@@ -52,6 +52,28 @@ local PICKS = {
 				{ "Inner Focus", 1 },
 			} },
 	},
+	SHAMAN = {
+		-- (from Forever's tooltips, /rb dump of a level 21 Enhancement shaman, 2026-12-23)
+		{ spec = "enhancement", label = "Enhancement", specLabel = "Enhancement", leveling = true,
+			pick = true, order = "rotationbuilder", points = 51,
+			why = {
+				"Intellect is a damage stat here: Mental Dexterity turns all of it into Attack Power and Mental Quickness 30% of it into spell power, so Ancestral Knowledge 5 (+10% Intellect) beats Anticipation's dodge.",
+				"Flurry 5 right after Stormstrike (25-30), not at the very end: with Thundering Strikes' crit it's your biggest melee boost.",
+				"Maelstrom Weapon 5 (35-39), not 1: at 5 stacks Lightning Bolt is instant, free and 75% stronger.",
+				"Rage of the Farseer at 40 (30% attack speed) and Elemental Weapons 3; Icy Veins' leveling build takes neither, and drifts into Restoration (Tidal Focus, Mindfulness) instead.",
+				"Then Elemental for the shocks: Concussion, Elemental Devastation, Call of Flame (Searing Totem and Flame Shock), Elemental Focus, Convection.",
+			},
+			steps = {
+				{ "Thundering Strikes", 5 }, { "Mental Dexterity", 3 }, { "Ancestral Knowledge", 2 },
+				{ "Shamanistic Focus", 1 }, { "Anticipation", 1 }, { "Ancestral Knowledge", 5 },
+				{ "Stormstrike", 1 }, { "Flurry", 5 }, { "Mental Quickness", 2 }, { "Improved Stormstrike", 2 },
+				{ "Maelstrom Weapon", 5 }, { "Rage of the Farseer", 1 }, { "Elemental Weapons", 3 },
+				{ "Spirit Weapons", 1 },
+				-- 45-60: Elemental (16 points)
+				{ "Concussion", 5 }, { "Elemental Devastation", 3 }, { "Call of Flame", 3 },
+				{ "Elemental Focus", 1 }, { "Convection", 4 },
+			} },
+	},
 }
 
 ns.TalentPlans = ns.TalentPlans or {}
