@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.40.0"
+ns.VERSION = "0.41.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -53,7 +53,7 @@ function ns.SpellName(id)
 	elseif GetSpellInfo then
 		name = GetSpellInfo(id)
 	end
-	name = name or ("spell:" .. tostring(id))
+	if not name then return "spell:" .. tostring(id) end -- not loaded yet; don't remember
 	nameCache[id] = name
 	return name
 end
@@ -733,4 +733,5 @@ boot:SetScript("OnEvent", function(self, event, name)
 	ns.Alerts.Init()
 	ns.Survival.Init()
 	ns.Supplies.Init()
+	ns.Dump.Init()
 end)

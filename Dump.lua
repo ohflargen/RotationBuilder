@@ -177,8 +177,42 @@ function D.Report(rec)
 	return lines
 end
 
-function D.Run()
-	if InCombatLockdown() then ns.Print("Dump: out of combat, please (tooltips are hidden in combat).") return end
+-- The game build ("1.60.1.71619"), or nil when the client doesn't say.
+local function Build()
+	if not GetBuildInfo then return nil end
+	local ok, version, build = pcall(GetBuildInfo)
+	return ok and version and build and (version .. "." .. build) or nil
+end
+
+local AUTO_AGE = 20 * 3600 -- hotfixes change spells without a new build, so refresh daily
+
+-- Is this character's dump out of date? (new build, new level, or a day old)
+function D.Stale()
+	local rec = RotationBuilderDump and RotationBuilderDump[ns.CharKey()]
+	if not rec or not rec.time then return true end
+	return rec.build ~= Build() or rec.level ~= UnitLevel("player") or time() - rec.time >= AUTO_AGE
+end
+
+-- After login: refresh an old dump without a window or a message. The patch
+-- review job (outside the game) compares these to see what a patch changed.
+local function Auto(tries)
+	if not D.Stale() then return end
+	if InCombatLockdown() then
+		if tries > 0 then C_Timer.After(60, function() Auto(tries - 1) end) end
+		return
+	end
+	D.Run(true)
+end
+
+function D.Init()
+	if C_Timer and C_Timer.After then C_Timer.After(15, function() Auto(10) end) end
+end
+
+function D.Run(quiet)
+	if InCombatLockdown() then
+		if not quiet then ns.Print("Dump: out of combat, please (tooltips are hidden in combat).") end
+		return
+	end
 	local _, class = UnitClass("player")
 	local classLabel = UnitClass("player")
 	local key = ns.CharKey()
@@ -194,12 +228,15 @@ function D.Run()
 		name = key, class = class, classLabel = classLabel, level = UnitLevel("player"),
 		spec = ns.PlaySpec and (ns.PlaySpec()) or nil, version = ns.VERSION,
 		at = date and date("%Y-%m-%d %H:%M") or nil, talentError = err,
-		talents = talents, spells = spells,
+		talents = talents, spells = spells, time = time(), build = Build(),
 	}
+	-- a silent refresh that read no talents doesn't replace a dump that has them
+	local old = RotationBuilderDump[key]
+	if quiet and #talents == 0 and old and #(old.talents or {}) > 0 then return end
 	RotationBuilderDump[key] = rec
 	pending = rec
 	Fill(rec)
-	local function Show() if ns.UI and ns.UI.Show then ns.UI.Show(function() return D.Report(rec) end, 3) end end
+	local function Show() if not quiet and ns.UI and ns.UI.Show then ns.UI.Show(function() return D.Report(rec) end, 3) end end
 	Show()
 	-- the client loads missing spell text on request: fill the gaps twice more
 	if C_Timer and C_Timer.After then

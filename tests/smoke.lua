@@ -2037,6 +2037,23 @@ do
 	assert(byName["Improved Corruption"].lines[2] == "Rank 2/5" and byName["Improved Corruption"].nextLines[2] == "Rank 3/5",
 		"dump: tooltip lines at this rank and the next")
 	assert(find(ns.Dump.Report(rec), "3 talents %(1 taken%)"), "dump report")
+	-- the silent refresh after login: only when the dump is old
+	assert(not ns.Dump.Stale(), "a new dump isn't stale")
+	rec.time = rec.time - 21 * 3600
+	assert(ns.Dump.Stale(), "a day-old dump is stale")
+	rec.time = time(); rec.level = rec.level - 1
+	assert(ns.Dump.Stale(), "stale after a level")
+	rec.level = rec.level + 1; rec.build = "1.0.0.1"
+	assert(ns.Dump.Stale(), "stale after a new build")
+	local shown, oldShow = 0, ns.UI.Show
+	ns.UI.Show = function() shown = shown + 1 end
+	ns.Dump.Run(true)
+	assert(shown == 0 and RotationBuilderDump[ns.CharKey()] ~= rec, "silent refresh: new dump, no window")
+	local kept, oldTraits = RotationBuilderDump[ns.CharKey()], C_ClassTalents
+	C_ClassTalents = nil
+	ns.Dump.Run(true)
+	assert(RotationBuilderDump[ns.CharKey()] == kept, "silent refresh without talents keeps the old dump")
+	C_ClassTalents, ns.UI.Show = oldTraits, oldShow
 	C_Spell.GetSpellDescription, C_TooltipInfo = oldDesc, nil
 	PlayerSpellsFrame:Hide()
 	assert(TL.NoteText() == nil, "no point, window closed: hidden")
