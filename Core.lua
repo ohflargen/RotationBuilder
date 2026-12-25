@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.41.0"
+ns.VERSION = "0.42.0"
 
 -- Names shown in the game's Key Bindings menu (see Bindings.xml)
 BINDING_HEADER_ROTATIONBUILDER = "RotationBuilder"
@@ -363,6 +363,7 @@ local HELP = {
 	"|cffffff00/rb potions|r - toggle the low health / mana potion reminder",
 	"|cffffff00/rb hp <1-99>|r, |cffffff00/rb mana <1-99>|r - potion reminder thresholds (default 20 / 10)",
 	"|cffffff00/rb queue <0-5>|r - how many upcoming spells to show after the current one",
+	"|cffffff00/rb swing [on|off]|r - the auto attack line under the tracker: green = swinging (full = next hit), orange = too far away, red = an enemy is next to you and auto attack is off",
 	"|cffffff00/rb talents|r - turn the \"next talent\" reminder on or off (Icy Veins leveling builds). |cffffff00/rb talents path [build]|r: the whole build level by level, 10 to 60; follows whichever Icy Veins build your points fit (leveling, dungeon, raid...), or name one (/rb talents path holy healer). The talent window shows each talent's planned level on its icon; /rb talents probe if it doesn't. /rb talents debug: what the game reports",
 	"|cffffff00/rb look [classic|minimal|conveyor|compact]|r - how the tracker looks (the mode stays). Conveyor: the spell to press in the middle, the next ones on the right, your last casts on the left",
 	"|cffffff00/rb style [classic|dynamic]|r - both at once: classic (step-by-step, classic look) or dynamic (priority, minimal look)",
@@ -493,6 +494,10 @@ local function HandleSlash(msg)
 		elseif sub == "path" or sub == "plan" then ns.Talents.ShowPath(arg)
 		elseif sub == "probe" then ns.UI.Show(ns.TalentOverlay.ProbeReport, 3)
 		else ns.Talents.Toggle() end
+	elseif cmd == "swing" then
+		local want = rest:lower()
+		local on = ns.Swing.Toggle((want == "on" and true) or (want ~= "off" and nil))
+		ns.Print("Auto attack bar under the tracker", on and "on" or "off")
 	elseif cmd == "queue" then
 		local n = tonumber(rest)
 		if n and n >= 0 and n <= 5 then ns.db.hud.queue = math.floor(n); ns.Tracker.Refresh() end
@@ -726,6 +731,7 @@ boot:SetScript("OnEvent", function(self, event, name)
 	SlashCmdList.ROTATIONBUILDER = HandleSlash
 	ns.Recorder.Init()
 	pcall(ns.Presets.Upgrade) -- refresh suggested rotations added by older versions
+	ns.Swing.Init()
 	ns.Tracker.Init()
 	ns.Enemies.Init()
 	ns.Healer.Init()

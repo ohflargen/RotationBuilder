@@ -406,6 +406,8 @@ local function CreateHUD()
 	sv:Hide()
 	hud.save = sv
 
+	ns.Swing.Attach(hud) -- auto attack line under the window
+
 	local p = ns.db.hud.point
 	hud:SetPoint(p[1], UIParent, p[2], p[3], p[4])
 	hud:SetScale(ns.db.hud.scale or 1)

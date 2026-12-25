@@ -145,7 +145,7 @@ local function fire(e, ...)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "TalentPicks.lua", "Talents.lua", "TalentOverlay.lua", "Dump.lua", "ProfilesUI.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Profiles.lua", "Presets.lua", "Priorities.lua", "Watch.lua", "Recorder.lua", "Analyzer.lua", "ABTest.lua", "Versus.lua", "Tracker.lua", "Swing.lua", "Enemies.lua", "Engine.lua", "Healer.lua", "HealAdvisor.lua", "Alerts.lua", "Survival.lua", "Supplies.lua", "TalentPlans.lua", "TalentPicks.lua", "Talents.lua", "TalentOverlay.lua", "Dump.lua", "ProfilesUI.lua", "UI.lua" }) do
 	assert(loadfile(dir .. "/" .. file))("RotationBuilder", ns)
 end
 fire("ADDON_LOADED", "RotationBuilder")
@@ -3039,6 +3039,65 @@ do
 
 	db.pulls, db.labelBy, UnitFullName = oldPulls, oldLabelBy, oldName
 	print("  extra tag ok")
+end
+
+-- the auto attack line under the tracker
+do
+	local SW = ns.Swing
+	local oldClass, oldSpec, oldGet, oldTarget, oldRange, oldEnum = SW.class, ns.PlaySpec, GetTime, mockTarget, C_Spell.IsSpellInRange, Enum.PlayerSwingType
+	local t, reach = 1000, true
+	GetTime = function() return t end
+	Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 }
+	C_Spell.IsSpellInRange = function(id) return reach end
+	SW.class, ns.PlaySpec, mockTarget = "SHAMAN", function() return "Enhancement" end, true
+	local function tick() SW.driver.scripts.OnUpdate(SW.driver, 0.25) end
+	fire("PLAYER_LEAVE_COMBAT"); tick()
+	assert(SW.State() == "off" and SW.bar:IsShown() and SW.bar.text:GetText() == "AUTO ATTACK IS OFF", "in reach, not attacking: red")
+	reach = false; tick()
+	assert(SW.State() == nil and not SW.bar:IsShown(), "enemy far away, not attacking: hidden")
+	fire("PLAYER_ENTER_COMBAT"); tick()
+	assert(SW.State() == "far", "attacking out of reach: orange")
+	reach = true; tick()
+	assert(SW.State() == "ready", "attacking, no swing seen yet")
+	fire("PLAYER_SWING", 3.6, 0); t = 1000.9; tick()
+	local st, fill, left = SW.State()
+	assert(st == "swing" and math.abs(fill - 0.25) < 0.001 and math.abs(left - 2.7) < 0.001, "a quarter through a 3.6 sec swing")
+	fire("PLAYER_SWING", 1.5, 1)
+	assert(math.abs(select(2, SW.State()) - 0.25) < 0.001, "the off hand doesn't restart it")
+	-- a spell with a cast time restarts the swing, an instant doesn't
+	fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g1", 8042)
+	assert(select(2, SW.State()) > 0.2, "instant: swing goes on")
+	fire("UNIT_SPELLCAST_START", "player", "g2", 403); fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g2", 403)
+	assert(select(2, SW.State()) == 0, "hard cast: swing starts over")
+	-- haste halfway through: half of the new, shorter swing is left
+	t = t + 1.8
+	local oldSpeed = UnitAttackSpeed
+	UnitAttackSpeed = function() return 1.8 end
+	fire("UNIT_ATTACK_SPEED", "player")
+	st, fill, left = SW.State()
+	assert(math.abs(fill - 0.5) < 0.001 and math.abs(left - 0.9) < 0.001, "haste rescales the time left")
+	-- numbers the game hides: still says you're attacking, no error
+	issecretvalue = function(v) return v == "SECRET" end
+	UnitAttackSpeed = function() return "SECRET" end
+	fire("PLAYER_SWING", "SECRET", "SECRET"); tick()
+	assert(SW.State() == "ready", "hidden swing time: attacking, no countdown")
+	issecretvalue, UnitAttackSpeed = nil, oldSpeed
+	-- casters aren't told to melee
+	fire("PLAYER_LEAVE_COMBAT")
+	ns.PlaySpec = function() return "Elemental" end; tick()
+	assert(SW.State() == nil, "elemental: no nagging")
+	SW.class = "MAGE"; tick()
+	assert(SW.State() == nil, "mage: no nagging")
+	SW.class = "WARRIOR"; tick()
+	assert(SW.State() == "off", "warrior: red")
+	SlashCmdList.ROTATIONBUILDER("swing off"); tick()
+	assert(not SW.bar:IsShown(), "/rb swing off hides it")
+	SlashCmdList.ROTATIONBUILDER("swing"); tick()
+	assert(SW.bar:IsShown(), "/rb swing brings it back")
+	mockTarget = false; tick()
+	assert(not SW.bar:IsShown(), "no target: hidden")
+	SW.class, ns.PlaySpec, GetTime, mockTarget, C_Spell.IsSpellInRange, Enum.PlayerSwingType = oldClass, oldSpec, oldGet, oldTarget, oldRange, oldEnum
+	print("  swing bar ok")
 end
 
 print("ALL CHECKS PASSED")
