@@ -19,7 +19,7 @@ local S = { melee = false, ranged = false }
 ns.Swing = S
 
 local AUTO_ATTACK, AUTO_SHOT, SHOOT = 6603, 75, 5019
-local HEIGHT = 12
+local HEIGHT = 5
 
 local bar, driver
 local swing -- { start, dur, ranged } of the running swing
@@ -84,15 +84,16 @@ function S.State(now)
 end
 
 local LOOKS = {
-	swing = { 0.25, 0.75, 0.3, "Attacking" },
-	ready = { 0.25, 0.75, 0.3, "Attacking" },
-	far = { 0.95, 0.55, 0.1, "Attacking: too far away" },
+	-- (the line is too thin for text: words go under it, only when something is wrong)
+	swing = { 0.25, 0.75, 0.3, "" },
+	ready = { 0.25, 0.75, 0.3, "" },
+	far = { 0.95, 0.55, 0.1, "Too far away" },
 	off = { 0.9, 0.12, 0.1, "AUTO ATTACK IS OFF" },
 }
 
 local function Draw()
-	local state, fill, left = nil, nil, nil
-	if ns.db.hud.swing ~= false then state, fill, left = S.State() end
+	local state, fill
+	if ns.db.hud.swing ~= false then state, fill = S.State() end
 	if not state then
 		if bar:IsShown() then bar:Hide() end
 		S.shown = nil
@@ -107,7 +108,6 @@ local function Draw()
 		bar:Show()
 	end
 	bar:SetValue(fill)
-	bar.time:SetText(left and string.format("%.1f", left) or "")
 end
 
 local function Begin(ranged, dur)
@@ -167,9 +167,7 @@ function S.Attach(hud)
 	bg:SetAllPoints()
 	bg:SetColorTexture(0, 0, 0, 0.6)
 	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	bar.text:SetPoint("LEFT", 4, 0)
-	bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	bar.time:SetPoint("RIGHT", -4, 0)
+	bar.text:SetPoint("TOP", bar, "BOTTOM", 0, -2)
 	bar.pulse = bar:CreateAnimationGroup()
 	bar.pulse:SetLooping("BOUNCE")
 	local fade = bar.pulse:CreateAnimation("Alpha")
