@@ -737,7 +737,7 @@ do
 	for id, n in pairs({ [403] = "Lightning Bolt", [8042] = "Earth Shock", [8050] = "Flame Shock", [421] = "Chain Lightning",
 		[3599] = "Searing Totem", [8071] = "Stoneskin Totem", [8075] = "Strength of Earth Totem", [8512] = "Windfury Totem",
 		[17364] = "Stormstrike", [16166] = "Elemental Mastery", [324] = "Lightning Shield",
-		[8232] = "Windfury Weapon", [8024] = "Flametongue Weapon", [8017] = "Rockbiter Weapon" }) do
+		[8232] = "Windfury Weapon", [8024] = "Flametongue Weapon", [8033] = "Frostbrand Weapon", [8017] = "Rockbiter Weapon" }) do
 		names[id] = n
 	end
 	local sa, _, sm = ns.Presets.Install()
@@ -903,6 +903,26 @@ do
 	assert(ns.Watch.State(item) == "low", "30 s left: low")
 	GetWeaponEnchantInfo = function() return true, 250000 end
 	assert(ns.Watch.State(item) == "up", "imbue up")
+	-- the icon shows the imbue that's really on
+	do
+		local function shown() return (select(2, ns.Watch.State(item))) end
+		assert(shown() == 8017, "can't tell which: the usual one")
+		ns.Tracker.lastCastAt["Frostbrand Weapon"] = now
+		assert(shown() == 8033, "no enchant ID: the last one cast")
+		GetWeaponEnchantInfo = function() return true, 250000, 0, 4 end
+		assert(shown() == 8024, "enchant 4: Flametongue, whatever was cast last")
+		GetWeaponEnchantInfo = function() return true, 30000, 0, 2 end
+		assert(shown() == 8033 and ns.Watch.State(item) == "low", "enchant 2: Frostbrand, running out")
+		local oldC = C_Item
+		C_Item = setmetatable({ GetWeaponEnchantInfo = function(slot)
+			return slot == 0 and { { hasEnchant = true, enchantID = 283, timeLeft = 100000 } } or {}
+		end }, { __index = oldC })
+		assert(shown() == 8232, "Forever's list wins: Windfury")
+		C_Item = oldC
+		GetWeaponEnchantInfo = function() return false end
+		assert(shown() == 8017 and ns.Watch.State(item) == "missing", "missing: suggest the usual one, not Frostbrand")
+		ns.Tracker.lastCastAt["Frostbrand Weapon"] = nil
+	end
 	GetWeaponEnchantInfo = nil
 	-- out of mana: the rotation says melee (casters only)
 	local oldUsable, oldPT = C_Spell.IsSpellUsable, UnitPowerType

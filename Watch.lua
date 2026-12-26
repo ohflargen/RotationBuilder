@@ -55,8 +55,9 @@ W.LIST = {
 	SHAMAN = {
 		{ ids = { 324 }, note = "Lightning Shield: recast when its charges are used up." },
 		-- (`weapon`: a weapon imbue, read from your main hand, not your buffs)
-		{ ids = { 8232, 8024, 8017 }, weapon = true,
-			note = "Keep a weapon imbue on: Rockbiter early, Flametongue from 10, Windfury from 30 (Enhancement). It lasts 5 minutes." },
+		-- (Frostbrand last: shown while it's on, never the one suggested)
+		{ ids = { 8232, 8024, 8017, 8033 }, weapon = true,
+			note = "Keep a weapon imbue on: Rockbiter early, Flametongue from 10, Windfury from 30 (Enhancement). Frostbrand when you want the slow (runners, kiting, PvP). It lasts an hour." },
 	},
 }
 
@@ -134,6 +135,43 @@ local function PlayerBuffs()
 	return up
 end
 
+-- Weapon imbues by the enchant they put on the weapon, every rank (checked
+-- against Wowhead's Forever pages, 2026-12-25) -> the rank 1 spell.
+local IMBUES = {
+	[8017] = { 29, 6, 1, 503, 1663, 683, 1664 }, -- Rockbiter
+	[8024] = { 5, 4, 3, 523, 1665, 1666 },       -- Flametongue
+	[8033] = { 2, 12, 524, 1667, 1668 },         -- Frostbrand
+	[8232] = { 283, 284, 525, 1669 },            -- Windfury
+}
+local imbueByEnchant = {}
+for sid, list in pairs(IMBUES) do
+	for _, eid in ipairs(list) do imbueByEnchant[eid] = sid end
+end
+
+-- Which imbue is on your main hand (rank 1 spell ID), or nil when it can't be
+-- told. Forever's own list first, then the enchant ID from the classic call,
+-- then the last imbue you cast this session.
+local function ImbueOn(entry, enchantID)
+	if C_Item and C_Item.GetWeaponEnchantInfo then
+		local ok, list = pcall(C_Item.GetWeaponEnchantInfo, 0) -- (0 = main hand)
+		if ok and Readable(list) and type(list) == "table" then
+			for _, e in ipairs(list) do
+				if Readable(e) and type(e) == "table" and Readable(e.enchantID) and Readable(e.timeLeft)
+					and type(e.timeLeft) == "number" and e.timeLeft > 0 and imbueByEnchant[e.enchantID] then
+					return imbueByEnchant[e.enchantID]
+				end
+			end
+		end
+	end
+	if Readable(enchantID) and imbueByEnchant[enchantID] then return imbueByEnchant[enchantID] end
+	local best, bestAt
+	for _, sid in ipairs(entry.ids) do
+		local at = ns.Tracker and ns.Tracker.lastCastAt[ns.SpellName(sid)]
+		if at and (not bestAt or at > bestAt) then best, bestAt = sid, at end
+	end
+	return best
+end
+
 -- State of one group: "up" / "low" / "missing" / "unknown" (or for an
 -- `avoid` entry "wrong" / "fine"), the spell to
 -- show, and seconds left (nil when it has no timer or can't be read).
@@ -153,13 +191,12 @@ function W.State(item)
 		return "fine", item.id
 	end
 	if item.entry.weapon then
-		-- which imbue is on can't be told, only that one is (and for how long)
 		if not GetWeaponEnchantInfo then return "unknown", item.id end
-		local ok, has, ms = pcall(GetWeaponEnchantInfo)
+		local ok, has, ms, _, enchantID = pcall(GetWeaponEnchantInfo)
 		if not ok or not Readable(has) then return "unknown", item.id end
 		if not has then return "missing", item.id end
 		local left = Readable(ms) and type(ms) == "number" and ms / 1000 or nil
-		return (left and left <= LOW) and "low" or "up", item.id, left
+		return (left and left <= LOW) and "low" or "up", ImbueOn(item.entry, enchantID) or item.id, left
 	end
 	local buffs = PlayerBuffs()
 	local hidden = buffs == nil
