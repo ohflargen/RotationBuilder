@@ -779,6 +779,104 @@ do
 	-- Flame Shock is a DoT; the shield and imbues are watched, not steps
 	assert(ns.Tracker.IsDot(8050), "Flame Shock is a DoT")
 	assert(ns.Watch.IsWatched(324) and ns.Watch.IsWatched(8017), "Lightning Shield and imbues are watched")
+	-- Strength of Earth: only in a group or against an elite or boss
+	do
+		local class = "normal"
+		local oldGroup, oldClass, oldExists = IsInGroup, UnitClassification, UnitExists
+		local target = true
+		UnitExists = function(u) if u == "target" then return target end return oldExists(u) end
+		UnitClassification = function() return class end
+		IsInGroup = function() return false end
+		local entry = { id = 8075, w = 84, kind = "totem", slot = 2, dur = 300 }
+		local function why()
+			return ns.Engine._Evaluate({ id = 8075, name = "Strength of Earth Totem", kind = "totem", entry = entry }, { combat = true, target = true }).why
+		end
+		assert(ns.Tracker.NotWorth(8075), "solo on a normal mob: skipped")
+		assert(why() == "only in a group or on an elite", "priority list skips it too")
+		assert(not ns.Tracker.NotWorth(3599) and not ns.Tracker.NotWorth(8071), "Searing and Stoneskin aren't affected")
+		for _, c in ipairs({ "elite", "rareelite", "worldboss" }) do
+			class = c
+			assert(not ns.Tracker.NotWorth(8075), c .. ": wanted")
+			assert(why() ~= "only in a group or on an elite", c .. ": priority list wants it")
+		end
+		class = "rare"
+		assert(ns.Tracker.NotWorth(8075), "a plain rare: skipped")
+		class = {}
+		local oldR = ns.Readable
+		ns.Readable = function(v) return v ~= class and oldR(v) end
+		assert(not ns.Tracker.NotWorth(8075), "hidden: not skipped")
+		ns.Readable = oldR
+		class, target = "normal", false
+		assert(ns.Tracker.NotWorth(8075), "solo, no target: skipped")
+		IsInGroup = function() return true end
+		assert(not ns.Tracker.NotWorth(8075), "grouped: wanted")
+		-- the real tracker, Enhancement: Shocks after Searing Totem
+		target, level, mockSpec = true, 21, "Enhancement"
+		knows[8512] = nil
+		GetTotemInfo = function(slot) return slot == 1 end
+		local function step()
+			ns.Tracker.Refresh()
+			return ns.SpellName(ns.Tracker.seq[ns.Tracker.step])
+		end
+		IsInGroup = function() return false end
+		-- your own opener: casts out of order count, nothing gets stuck
+		do
+			local T, down = ns.Tracker, false
+			local g = 0
+			local function at() return ns.SpellName(T.seq[T.step]) end
+			local function cast(id, sec)
+				now = now + (sec or 2); g = g + 1
+				fire("UNIT_SPELLCAST_SUCCEEDED", "player", "follow" .. g, id)
+				return at()
+			end
+			GetTotemInfo = function(slot) return slot == 1 and down end
+			fire("PLAYER_REGEN_ENABLED")
+			assert(step() == "Flame Shock", "pull with Flame Shock")
+			for _, id in ipairs(T._Upcoming(3)) do assert(id ~= 8075, "solo: Strength of Earth isn't shown as coming up either") end
+			assert(cast(8050) == "Searing Totem", "then Searing Totem, got " .. at())
+			down = true
+			assert(cast(3599) == "Earth Shock", "solo: then Earth Shock (Flame Shock is ticking), got " .. at())
+			-- cast past Searing: dropped for this fight
+			down = false
+			fire("PLAYER_REGEN_ENABLED"); step(); cast(8050)
+			assert(cast(8042) ~= "Searing Totem" and T.Passed(3599), "Earth Shock instead: Searing is dropped")
+			assert(cast(8050) ~= "Searing Totem", "and it stays dropped")
+			cast(3599)
+			assert(not T.Passed(3599), "cast after all: it counts again")
+			fire("PLAYER_REGEN_ENABLED")
+			-- totem first, then the shock
+			step(); down = true
+			assert(cast(3599) == "Flame Shock", "Searing first: Flame Shock next, got " .. at())
+			fire("PLAYER_REGEN_ENABLED")
+			assert(not next(T.passed), "a new fight starts clean")
+			-- other classes still flash and wait
+			local oldUC = UnitClass
+			UnitClass = function() return "Warrior", "WARRIOR" end
+			assert(not T.Follows(), "only shamans follow, for now")
+			UnitClass = oldUC
+			GetTotemInfo = function(slot) return slot == 1 end
+			-- a saved copy in the old order is brought up to date
+			local prof = ns.Profiles.Get("Enhancement: Shocks")
+			wipe(prof.spells)
+			for i, id in ipairs({ 3599, 8075, 8050, 8042 }) do prof.spells[i] = id end
+			ns.Presets.Upgrade()
+			assert(prof.spells[1] == 8050 and prof.spells[2] == 3599 and prof.spells[4] == 8042, "old order updated")
+		end
+		local solo = step()
+		class = "elite"
+		step()
+		now = now + 5
+		fire("UNIT_SPELLCAST_SUCCEEDED", "player", "elite1", 8050)
+		local elite = ns.SpellName(ns.Tracker.seq[ns.Tracker.step])
+		fire("PLAYER_REGEN_ENABLED")
+		print("  Strength of Earth: solo ->", solo, " elite ->", elite)
+		assert(solo == "Flame Shock", "solo: Flame Shock first")
+		assert(elite == "Strength of Earth Totem", "elite: Strength of Earth")
+		GetTotemInfo = nil
+		knows[8512], level, mockSpec = true, 34, "Elemental"
+		IsInGroup, UnitClassification, UnitExists = oldGroup, oldClass, oldExists
+		ns.Tracker.Refresh()
+	end
 	-- totems: skipped while one of their element is down
 	local slots = {}
 	GetTotemInfo = function(slot) return slots[slot] or false end

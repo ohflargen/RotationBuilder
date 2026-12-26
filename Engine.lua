@@ -437,6 +437,10 @@ local function Evaluate(st, ctx)
 		for _, c in ipairs(e.creature) do if c == ct then match = true end end
 		if ct and not match then return no("only vs " .. table.concat(e.creature, "/")) end
 	end
+	-- Strength of Earth Totem on a normal mob, solo: the fight's too short.
+	if st.id > 0 and ns.Tracker and ns.Tracker.NotWorth and ns.Tracker.NotWorth(st.id) then
+		return no("only in a group or on an elite")
+	end
 	-- Area spells (Consecration) against a single enemy: not worth the mana.
 	if ns.Enemies and st.id > 0 and ns.Enemies.TooFew(st.id, st.name) then
 		if ns.Enemies.SoloMana(st.id, st.name) then return no("one enemy: saving mana") end

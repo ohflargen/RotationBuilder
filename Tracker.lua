@@ -81,6 +81,10 @@ function Chain:Node(i)
 				GameTooltip:AddLine("You already have this buff: skipped until it wears off.", 0.6, 0.8, 1, true)
 			elseif T.TotemUp and T.TotemUp(self.spellID) then
 				GameTooltip:AddLine("A totem of this element is already down: skipped until it runs out.", 0.6, 0.8, 1, true)
+			elseif T.Passed and T.Passed(self.spellID) then
+				GameTooltip:AddLine("You cast past this totem: skipped until the fight ends.", 0.6, 0.8, 1, true)
+			elseif T.NotWorth and T.NotWorth(self.spellID) then
+				GameTooltip:AddLine("Not worth the mana in a short solo fight: skipped unless you're in a group or fighting an elite or boss.", 0.6, 0.8, 1, true)
 			elseif T.NotNow(self.spellID) then
 				GameTooltip:AddLine("Can't be used right now (needs a proc, a different stance or a shield, or you're in combat): skipped until it lights up.", 0.6, 0.8, 1, true)
 			elseif T.TooFew and T.TooFew(self.spellID) then
@@ -1030,6 +1034,54 @@ local function TotemUp(id)
 end
 Tracker.TotemUp = TotemUp
 
+-- Totems that don't pay for themselves in a short solo fight: skipped unless
+-- you're grouped or the target is an elite or boss. Strength of Earth rank 1
+-- is 7 Strength: about 1 damage a second for 25 mana, so it needs some 27
+-- seconds to match a shock's damage per mana, and half of the level 20-21
+-- solo fights logged were over in 7. Hidden answers never skip it.
+local LONG_FIGHT_ONLY = { 8075 }
+local LONG_FIGHT = { elite = true, rareelite = true, worldboss = true }
+local longByName
+
+local function NotWorth(id)
+	if not id or ns.IsItem(id) then return false end
+	if not longByName then
+		longByName = {}
+		for _, sid in ipairs(LONG_FIGHT_ONLY) do longByName[ns.SpellName(sid)] = true end
+	end
+	if not longByName[ns.SpellName(id)] then return false end
+	if IsInGroup and IsInGroup() then return false end
+	if not UnitExists("target") then return true end
+	if not UnitClassification then return false end
+	local ok, c = pcall(UnitClassification, "target")
+	if not ok or not ns.Readable(c) or type(c) ~= "string" then return false end
+	return not LONG_FIGHT[c]
+end
+Tracker.NotWorth = NotWorth
+
+-- Following along (shamans, for now): their steps all skip themselves while
+-- they're ticking, standing or recharging, so a cast out of order counts and
+-- the rotation picks up from the top of the loop instead of flashing red and
+-- waiting. A totem step you cast past is dropped until the fight ends, unless
+-- you cast it after all.
+local passed = {} -- totem name -> true
+Tracker.passed = passed
+local function Follows() return select(2, UnitClass("player")) == "SHAMAN" end
+Tracker.Follows = Follows
+
+local function Passed(id)
+	if not id or ns.IsItem(id) or not next(passed) then return false end
+	return passed[ns.SpellName(id)] == true
+end
+Tracker.Passed = Passed
+
+-- A DoT or totem you cast this moment: the game may not list it yet.
+local function JustCast(id)
+	if not id or ns.IsItem(id) or not Follows() then return false end
+	local at = lastCastAt[ns.SpellName(id)]
+	return at ~= nil and GetTime() - at < 1 and (IsDot(id) or TotemInfo(id) ~= nil)
+end
+
 -- Spells that only work on some creature types (Exorcism, Holy Wrath: Undead
 -- and Demons). Skipped against anything else; shown when the type can't be read.
 local CREATURE_ONLY = { [879] = { "Undead", "Demon" }, [2812] = { "Undead", "Demon" } }
@@ -1138,7 +1190,8 @@ local function Settle()
 	local seq, unknown = Tracker.seq, Tracker.unknown
 	local function skip(i)
 		return unknown[i] or DotUp(seq[i]) or NotNow(seq[i]) or BuffUp(seq[i]) or TotemUp(seq[i]) or OnCooldown(seq[i])
-			or WrongCreature(seq[i]) or TooFew(seq[i]) or WrongRange(seq[i])
+			or WrongCreature(seq[i]) or NotWorth(seq[i]) or TooFew(seq[i]) or WrongRange(seq[i])
+			or Passed(seq[i]) or JustCast(seq[i])
 	end
 	while Tracker.step <= #seq and skip(Tracker.step) do Tracker.step = Tracker.step + 1 end
 	if Tracker.step <= #seq then return end
@@ -1151,9 +1204,10 @@ local function Settle()
 			-- failing that, the one that comes off cooldown soonest.
 			local first, ready, soonest, soonestLeft
 			for i = Tracker.loopFrom, #seq do
-				if not unknown[i] and not WrongCreature(seq[i]) and not TooFew(seq[i]) and not WrongRange(seq[i]) then
+				if not unknown[i] and not WrongCreature(seq[i]) and not NotWorth(seq[i]) and not Passed(seq[i]) and not TooFew(seq[i]) and not WrongRange(seq[i]) then
 					first = first or i
-					if not NotNow(seq[i]) and not BuffUp(seq[i]) and not TotemUp(seq[i]) then
+					if not NotNow(seq[i]) and not BuffUp(seq[i]) and not TotemUp(seq[i])
+						and not (Follows() and DotUp(seq[i])) then -- (shamans wait on Earth Shock, not a ticking Flame Shock)
 						local left = CooldownLeft(seq[i])
 						if left <= WAIT_UNDER then ready = ready or i
 						elseif not soonestLeft or left < soonestLeft then soonest, soonestLeft = i, left end
@@ -1357,16 +1411,22 @@ function Tracker._Conveyor() return conv, convSlots end -- (for the tests)
 local function Upcoming(n)
 	local out, seq, i = {}, Tracker.seq, Tracker.step
 	if #seq == 0 then return out end
-	for _ = 1, n do
+	local follows = Follows()
+	for _ = 1, n * #seq do
+		if #out >= n then break end
 		i = i + 1
 		if i > #seq then
 			if not Tracker.loopFrom then break end
 			i = Tracker.loopFrom
 		end
-		out[#out + 1] = seq[i]
+		-- (shamans: no totem that's standing, dropped or not worth it here)
+		local id = seq[i]
+		if not (follows and (TotemUp(id) or NotWorth(id) or Passed(id))) then out[#out + 1] = id end
 	end
 	return out
 end
+
+Tracker._Upcoming = Upcoming -- (for the tests)
 
 -- A cast to show on the left (and slide the rest along).
 function Tracker.PushHistory(id)
@@ -2162,6 +2222,29 @@ local function InRotation(spellID)
 	return false
 end
 
+-- A rotation spell cast out of order: count it and carry on (see Follows).
+local function Follow(spellID)
+	local seq, top, at = Tracker.seq, Tracker.loopFrom, nil
+	for i = Tracker.step, #seq do
+		if ns.SameSpell(seq[i], spellID) then at = i; break end
+	end
+	if not at then
+		for i = top or #seq + 1, #seq do
+			if ns.SameSpell(seq[i], spellID) then at = i; break end
+		end
+	end
+	LearnDot(spellID)
+	passed[ns.SpellName(spellID)] = nil
+	if not at then return end -- an opener again, mid-fight: nothing to move
+	local want = seq[Tracker.step]
+	if not Tracker.untouched and TotemInfo(want) then passed[ns.SpellName(want)] = true end
+	Tracker.lastAdvance = GetTime()
+	Tracker.untouched = false
+	Tracker.step = top and at >= top and top or at + 1
+	Settle()
+	Render()
+end
+
 -- A cast with a cast time began.
 local function OnCastStart(spellID, guid)
 	-- Keep counting while hidden by "Only in combat": the cast that starts the
@@ -2174,6 +2257,7 @@ local function OnCastStart(spellID, guid)
 		Advance()
 		Tracker.ahead = 0
 	elseif InRotation(spellID) and not IsReactive(spellID) then
+		if Follows() then return end -- counted when it lands
 		pending[guid] = {} -- flashed now; don't flash again when it lands
 		Flash()
 	end
@@ -2196,6 +2280,8 @@ local function OnCast(spellID, guid)
 	if ns.SameSpell(want, spellID) then
 		LearnDot(want)
 		Advance()
+	elseif Follows() and InRotation(spellID) then
+		Follow(spellID)
 	elseif InRotation(spellID) and not IsReactive(spellID) then
 		-- Only flag spells that are part of this rotation; ignore unrelated
 		-- casts like buffs, food or mounts. Procs (Revenge, Overpower) are
@@ -2246,6 +2332,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		ClearDotTimers() -- fight over: the next pull starts with no DoTs up
+		wipe(passed)
 		wipe(Tracker.history) -- (the conveyor starts the next fight empty on the left)
 		local profile = ns.Profiles.Active()
 		-- (the compact look always starts the next fight from step 1)
@@ -2284,7 +2371,7 @@ events:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
 		-- have, a proc that just faded, or a step on cooldown? Move on.
 		local cur = Tracker.seq[Tracker.step]
 		if not Tracker.finished and #Tracker.seq > 0
-			and (DotUp(cur) or BuffUp(cur) or TotemUp(cur) or NotNow(cur) or OnCooldown(cur) or TooFew(cur) or WrongRange(cur)) then
+			and (DotUp(cur) or BuffUp(cur) or TotemUp(cur) or NotNow(cur) or OnCooldown(cur) or NotWorth(cur) or Passed(cur) or TooFew(cur) or WrongRange(cur)) then
 			Settle()
 			Render()
 		end

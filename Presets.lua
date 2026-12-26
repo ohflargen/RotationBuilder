@@ -534,6 +534,7 @@ local STORMSTRIKE, ELEMENTAL_MASTERY = 17364, 16166
 
 local SH_WATCH_NOTE = " Lightning Shield and your weapon imbue are in the small row above the rotation: they light up when one is missing."
 local SH_TOTEM_NOTE = " Totems are skipped while one of that element is still down, so they come back when it runs out, even mid-fight. Drop them where you'll fight: they don't follow you."
+local SH_STRENGTH_NOTE = " Strength of Earth Totem only comes up in a group or against an elite or boss: a normal solo fight is too short to earn its mana back."
 local SH_MELEE_NOTE = " Between shocks, melee: the tracker waits on the next shock while you swing."
 
 P.SHAMAN = {
@@ -552,7 +553,7 @@ P.SHAMAN = {
 		name = "Searing & Flame Shock", minLevel = 10,
 		spells = { LIGHTNING_BOLT, SEARING_TOTEM, STONESKIN_TOTEM, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 2,
 		old = { { SEARING_TOTEM, STONESKIN_TOTEM, LIGHTNING_BOLT, FLAME_SHOCK, EARTH_SHOCK } },
-		notes = "Pull with Lightning Bolt, drop Searing Totem and Stoneskin Totem while it runs in, then keep Flame Shock ticking and Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. " Try Strength of Earth instead of Stoneskin for more melee damage: ImpactMeter shows which one pays off." .. SH_WATCH_NOTE,
+		notes = "Pull with Lightning Bolt, drop Searing Totem and Stoneskin Totem while it runs in, then keep Flame Shock ticking and Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. "" .. SH_WATCH_NOTE,
 	},
 	{
 		name = "Elemental: Searing & Bolt", minLevel = 20, spec = "Elemental",
@@ -567,23 +568,26 @@ P.SHAMAN = {
 	},
 	{
 		name = "Enhancement: Shocks", minLevel = 20, spec = "Enhancement",
-		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, EARTH_SHOCK }, loopFrom = 1,
-		notes = "Searing Totem and Strength of Earth Totem, Flame Shock on the target, Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+		spells = { FLAME_SHOCK, SEARING_TOTEM, STRENGTH_EARTH_TOTEM, EARTH_SHOCK }, loopFrom = 1,
+		old = { { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, EARTH_SHOCK } },
+		notes = "Pull with Flame Shock, drop Searing Totem and Strength of Earth Totem as it reaches you, then Earth Shock when the shocks are ready." .. SH_MELEE_NOTE .. SH_STRENGTH_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 	{
 		-- (RotationBuilder's build takes Stormstrike at 25; Forever's Stormstrike
 		-- makes the next Earth Shock or Lightning Bolt hit 20% harder)
 		name = "Enhancement: Stormstrike", minLevel = 25, spec = "Enhancement", added = true,
-		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK }, loopFrom = 1,
-		notes = "Searing Totem and Strength of Earth Totem, Flame Shock on the target, then Stormstrike (talent) and Earth Shock right after it: Stormstrike makes that Earth Shock hit 20% harder." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+		spells = { FLAME_SHOCK, SEARING_TOTEM, STRENGTH_EARTH_TOTEM, STORMSTRIKE, EARTH_SHOCK }, loopFrom = 1,
+		old = { { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK } },
+		notes = "Pull with Flame Shock, drop Searing Totem and Strength of Earth Totem as it reaches you, then Stormstrike (talent) and Earth Shock right after it: Stormstrike makes that Earth Shock hit 20% harder." .. SH_MELEE_NOTE .. SH_STRENGTH_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 	{
 		name = "Enhancement: Windfury", minLevel = 32, spec = "Enhancement",
-		spells = { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK },
+		spells = { FLAME_SHOCK, SEARING_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM, STORMSTRIKE, EARTH_SHOCK },
+		old = { { SEARING_TOTEM, STRENGTH_EARTH_TOTEM, WINDFURY_TOTEM, FLAME_SHOCK, STORMSTRIKE, EARTH_SHOCK } },
 		optional = { STORMSTRIKE }, loopFrom = 1,
-		notes = "Searing, Strength of Earth and Windfury Totems, Flame Shock, Stormstrike (talent, once you have it) on cooldown, then Earth Shock: Stormstrike makes it hit harder."
+		notes = "Pull with Flame Shock, drop Searing, Strength of Earth and Windfury Totems as it reaches you, then Stormstrike (talent, once you have it) on cooldown, then Earth Shock: Stormstrike makes it hit harder."
 			.. " From 35, Maelstrom Weapon (talent): at 5 stacks your Lightning Bolt is fast, cheap and 75% stronger; cast it then, ideally right after Stormstrike."
-			.. " Rage of the Farseer (talent, 40) on tougher fights: 30% attack speed for 25 sec." .. SH_MELEE_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
+			.. " Rage of the Farseer (talent, 40) on tougher fights: 30% attack speed for 25 sec." .. SH_MELEE_NOTE .. SH_STRENGTH_NOTE .. SH_TOTEM_NOTE .. SH_WATCH_NOTE,
 	},
 }
 

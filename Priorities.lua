@@ -454,7 +454,7 @@ P.SHAMAN = {
 		SH_SHIELD,
 		{ id = 10587, w = 88, kind = "totem", slot = 1, dur = 20, note = "Magma Totem in a pack." },
 		{ id = 10438, w = 87, kind = "totem", slot = 1, dur = 55, note = "Searing Totem (Fire)." },
-		{ id = 8075, w = 84, kind = "totem", slot = 2, dur = 300, note = "Strength of Earth Totem (Earth)." },
+		{ id = 8075, w = 84, kind = "totem", slot = 2, dur = 300, note = "Strength of Earth Totem (Earth): in a group, or on an elite or boss." },
 		{ id = 8512, w = 83, kind = "totem", slot = 4, dur = 120, note = "Windfury Totem (Air)." },
 		SH_FLAME,
 		{ id = 17364, w = 85, note = "Stormstrike on cooldown: your next Earth Shock or Lightning Bolt hits 20% harder." },
